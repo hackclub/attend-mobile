@@ -199,5 +199,7 @@ export const STORAGE_KEYS = {
   // The signed-in user's tickets, tagged with their id, for the switcher
   // and passes before (or without) a connection.
   TICKETS: 'cached_tickets',
+  // The ticket whose pass is pinned to the Lock Screen (services/ticketActivity).
+  TICKET_ACTIVITY: 'ticket_activity_ticket',
   CURRENT_EVENT: 'current_event',
 } as const;

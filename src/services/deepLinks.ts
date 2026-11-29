@@ -1,5 +1,5 @@
 // Deep links and app shortcuts name a fixed root route (attend://scan →
-// Main › Scanner, attend://tickets → ParticipantMain › MyTickets), but which root routes exist
+// Main › Scanner, attend://messages → ParticipantMain › Inbox), but which root routes exist
 // depends on the signed-in user's roles. A link to a route this user doesn't
 // have would be an unhandled navigate action and silently do nothing, so it
 // lands on the user's home instead.
@@ -15,10 +15,14 @@ interface StateLike {
   routes: readonly RouteLike[];
 }
 
-/** The signed-in user's home among the registered root routes. */
+/**
+ * The signed-in user's home among the registered root routes: an organizer's
+ * tabs, or the switcher (an attendee's home is a pass, and a link can't say
+ * which).
+ */
 export function homeRouteName(routeNames: readonly string[]): string | undefined {
   if (routeNames.includes('Main')) return 'Main';
-  if (routeNames.includes('ParticipantMain')) return 'ParticipantMain';
+  if (routeNames.includes('EventSwitcher')) return 'EventSwitcher';
   return undefined;
 }
 
@@ -27,7 +31,8 @@ export function homeRouteName(routeNames: readonly string[]): string | undefined
  * state that opens the user's home (or undefined when there is none, e.g. on
  * the login screen). Without `routeNames` (navigator not mounted yet) the
  * state passes through: initial state is rehydrated by the navigator, which
- * already drops unknown routes and falls back to its first screen.
+ * already drops unknown routes and falls back to its first screen. (A link
+ * that launches the app waits for the navigator; see hooks/useLaunchLink.)
  *
  * `childRouteNames` holds the routes registered in each mounted root
  * navigator (Main's tabs, say). Some depend on the event, as the Travel tab

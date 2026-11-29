@@ -243,10 +243,11 @@ export function EventSwitcherScreen() {
         },
       });
       // (Checked a frame on: as the screen blurs, the drawer isn't in the
-      // root state yet.)
+      // root state yet. By then it may be focused again, e.g. after a link
+      // that opened over it came straight back, and the overlay stays.)
       return () => {
         requestAnimationFrame(() => {
-          if (!checkUnderSheet()) switcherOverlay.dismissHome();
+          if (!navigation.isFocused() && !checkUnderSheet()) switcherOverlay.dismissHome();
         });
       };
     }, [checkUnderSheet, insets.top, navigation, width])

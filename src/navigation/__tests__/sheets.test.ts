@@ -4,6 +4,7 @@ import {
   isSheetOnTop,
   isSheetRoute,
   rootKeyUnderSheets,
+  routeBelowStack,
   SHEET_ROUTES,
   sheetDetents,
 } from '../sheets';
@@ -78,6 +79,22 @@ describe('isRouteUnderSheets', () => {
       routes: [main('Scanner', 'scan'), { key: 'k', name: 'Kiosk' }, { key: 's', name: 'OptionsSheet' }],
     };
     expect(isRouteUnderSheets(state, 'scan')).toBe(false);
+  });
+});
+
+describe('routeBelowStack', () => {
+  const nav = (state: object | undefined, parent?: object) => ({ getState: () => state, getParent: () => parent });
+  const sheet = SHEET_ROUTES[0];
+
+  it('finds the screen under the stack in the closest parent stack, past drawers', () => {
+    const root = nav({ type: 'stack', index: 2, routes: [{ name: 'EventSwitcher' }, { name: 'ParticipantMain' }, { name: sheet }] });
+    const inbox = nav({ type: 'stack', index: 0, routes: [{ name: 'Inbox' }] }, root);
+    expect(routeBelowStack(inbox)).toEqual({ name: 'EventSwitcher' });
+  });
+
+  it('is undefined with nothing below', () => {
+    const root = nav({ type: 'stack', index: 0, routes: [{ name: 'ParticipantMain' }] });
+    expect(routeBelowStack(nav({ type: 'stack', index: 0, routes: [{ name: 'Inbox' }] }, root))).toBeUndefined();
   });
 });
 

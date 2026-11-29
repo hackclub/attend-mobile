@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BottomTabBarHeightContext } from 'react-native-bottom-tabs';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { api } from '../services/api';
+import { toast } from '../services/toast';
+import { resolveTabBarInset } from '../hooks/useTabBarInset';
 import { RichText } from '../components/RichText';
 import { formatDateTime } from '../components/forms';
 import { Badge, Button, Container, ErrorView, LoadingView, Screen } from '../components/ui';
@@ -20,6 +23,9 @@ export function InboxMessageScreen() {
   const { messageId } = useRoute<Route>().params;
   const [message, setMessage] = useState<InboxMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { height } = useWindowDimensions();
+  // Under the Ticket tab, the toast sits above the tab bar.
+  const tabBarInset = resolveTabBarInset(useContext(BottomTabBarHeightContext) ?? 0, height);
 
   const load = useCallback(async () => {
     try {
@@ -49,7 +55,7 @@ export function InboxMessageScreen() {
       const ticket = await api.getMyTicket(message.ticket_id);
       navigation.navigate('TicketDetail', { ticket });
     } catch {
-      navigation.navigate('MyTickets');
+      toast.show('Couldn’t open that ticket. Try again in a moment.', { bottomOffset: tabBarInset });
     }
   };
 

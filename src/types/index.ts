@@ -488,6 +488,8 @@ export type RootStackParamList = {
   EventSwitcher: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   ParticipantMain: NavigatorScreenParams<PassStackParamList> | undefined;
+  /** attend://my-tickets: opens the pass pinned to the Lock Screen, else the switcher. */
+  TicketLink: undefined;
   IdCheck: { participant: Participant; eventId: string };
   Kiosk: {
     pin: string;
@@ -553,12 +555,11 @@ export type TravelStackParamList = {
 };
 
 /**
- * The attendee's stack: their ticket list, or (for an organizer who picked
- * an event they attend) a pass as the bottom screen.
+ * The attendee's stack: an event's pass as the bottom screen (the switcher
+ * resets to it), with what the pass opens above.
  */
 export type PassStackParamList = {
-  MyTickets: undefined;
-  /** `home`: opened as an event's home (a root reset), not pushed from the ticket list. */
+  /** `home`: opened as an event's home (a root reset), not pushed. */
   TicketDetail: { ticket: Ticket; home?: boolean };
   Inbox: undefined;
   InboxMessage: { messageId: string };

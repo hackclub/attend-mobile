@@ -7,11 +7,11 @@ interface RouteLike {
 }
 
 const LABELS: Record<string, string> = {
+  EventSwitcher: 'Events',
   EventHome: 'Overview',
   ScannerHome: 'Scan',
   PeopleHome: 'People',
   TravelHome: 'Travel',
-  MyTickets: 'Tickets',
   EventTicket: 'Ticket',
   IncidentList: 'Incidents',
   IncidentDetail: 'Incident',

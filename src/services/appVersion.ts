@@ -1,7 +1,4 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
-import { useThemedStyles, type Theme } from '../theme';
 
 function updateLabel(): string {
   if (__DEV__) {
@@ -29,26 +26,3 @@ function updateLabel(): string {
 export function appVersionLabel(): string {
   return `${Updates.runtimeVersion ?? '?'} · ${updateLabel()}`;
 }
-
-export function VersionFooter() {
-  const styles = useThemedStyles(makeStyles);
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.text}>
-        v{Updates.runtimeVersion ?? '?'} · {updateLabel()}
-      </Text>
-    </View>
-  );
-}
-
-const makeStyles = ({ tokens, type }: Theme) => StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    paddingVertical: 16,
-  },
-  text: {
-    ...type.small,
-    color: tokens.text2,
-  },
-});

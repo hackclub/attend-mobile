@@ -23,8 +23,8 @@ export const linkingConfig: LinkingOptions<RootStackParamList>['config'] = {
   screens: {
     Main: {
       screens: {
-        // attend://scan, attend://people and attend://tickets are the
-        // app shortcuts'; the older paths keep working.
+        // attend://scan and attend://people are app shortcuts (attend://tickets
+        // below is the third); the older paths keep working.
         Overview: withInitialRoute<OverviewStackParamList>('EventHome', {
           screens: {
             EventHome: { path: 'overview', alias: ['events'] },
@@ -44,16 +44,20 @@ export const linkingConfig: LinkingOptions<RootStackParamList>['config'] = {
         Travel: { screens: { TravelHome: 'travel' } },
       },
     },
-    ParticipantMain: withInitialRoute<PassStackParamList>('MyTickets', {
+    // No pass goes under these (a link can't say which): they open over
+    // whatever is showing, the switcher or a pass.
+    ParticipantMain: {
       screens: {
-        MyTickets: { path: 'my-tickets', alias: ['tickets'] },
         // Shared with the Overview stack; preferOrganizerTabs opens an
         // organizer's link there.
         IncidentReport: 'incident',
         Inbox: 'messages',
         InboxMessage: 'messages/:messageId',
       },
-    }),
+    } satisfies { screens: PathConfigMap<PassStackParamList> },
+    // The pass pinned to the Lock Screen opens attend://my-tickets, and the
+    // My tickets shortcut attend://tickets: the pinned pass, else the switcher.
+    TicketLink: { path: 'my-tickets', alias: ['tickets'] },
     // The dev UI gallery, only in builds made with EXPO_PUBLIC_UI_GALLERY=1.
     ...(process.env.EXPO_PUBLIC_UI_GALLERY === '1' ? { UiGallery: 'ui-gallery' } : {}),
   },

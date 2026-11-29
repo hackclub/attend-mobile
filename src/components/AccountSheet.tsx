@@ -8,7 +8,7 @@ import { useLeaveSheet, useOpenSheet } from '../navigation/sheetPresenter';
 import { biometricService } from '../services/biometric';
 import { notificationService } from '../services/notifications';
 import { overlayTokens, useTheme, useThemePreference, withAlpha, type ThemePreference } from '../theme';
-import { appVersionLabel } from './VersionFooter';
+import { appVersionLabel } from '../services/appVersion';
 import { signOutConfirmation } from './signOutConfirmation';
 import {
   Avatar,

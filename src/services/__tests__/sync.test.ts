@@ -96,6 +96,14 @@ describe('syncService.clear', () => {
     expect(await asyncStorage.get(`participant_filter_state_${EVENT_ID}`)).toBeNull();
     expect(await asyncStorage.get(`participant_views_${EVENT_ID}`)).toEqual([{ id: 'v1', name: 'Mine' }]);
   });
+
+  it('forgets which pass was pinned to the Lock Screen on sign-out', async () => {
+    await asyncStorage.set(STORAGE_KEYS.TICKET_ACTIVITY, { id: 't1' });
+
+    await syncService.clear();
+
+    expect(await asyncStorage.get(STORAGE_KEYS.TICKET_ACTIVITY)).toBeNull();
+  });
 });
 
 describe('syncService.setCurrentEvent', () => {

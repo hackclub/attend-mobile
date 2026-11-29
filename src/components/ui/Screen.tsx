@@ -19,7 +19,7 @@ import { Button } from './Button';
 import { Icon } from './Icon';
 import { PressableSurface } from './PressableSurface';
 import { RefreshControl } from './RefreshControl';
-import { canGoBackPastSheets } from '../../navigation/sheets';
+import { canGoBackPastSheets, routeBelowStack } from '../../navigation/sheets';
 
 /** Pushed screens' content column on a tablet. */
 const CONTENT_MAX_WIDTH = 620;
@@ -55,7 +55,9 @@ function useBackLabel(back: ScreenHeadingProps['back']): string | null {
   const navigation = useNavigation();
   const previous = useNavigationState((state) => previousRoute(state));
   if (back === false || !canGoBackPastSheets(navigation)) return null;
-  return back ?? backLabelFor(previous);
+  // At the bottom of its stack (a link opened over the switcher, say), it
+  // goes back to what's under the whole stack.
+  return back ?? backLabelFor(previous ?? routeBelowStack(navigation));
 }
 
 /** The scaffold's top: an accent "‹ Label" back link, the title, and an action. */
@@ -111,7 +113,7 @@ export function ScreenHeading({ title, back, onBack, action: extraAction, modalB
       contentStyle={[styles.backContent, { minHeight: hitTarget }]}
       hitSlop={{ left: 8, right: 8 }}
       accessibilityRole="button"
-      accessibilityLabel={`Back to ${backLabel}`}
+      accessibilityLabel={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}
     >
       <Icon name="back" size={18} color={tokens.accent} />
       <Text style={[type.label, { color: tokens.accent }]} numberOfLines={1}>

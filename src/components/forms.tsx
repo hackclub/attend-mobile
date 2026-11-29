@@ -1,6 +1,5 @@
 import React, { ReactNode, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -20,9 +19,7 @@ import {
   Button as KitButton,
   Container,
   Icon,
-  KeyValue as KitKeyValue,
   StatusGlyph,
-  StatusIndicator,
   Toggle,
   pressedStyle,
   PressableSurface,
@@ -33,8 +30,7 @@ import {
   type IconName,
   type StatusType,
 } from './ui';
-import { CHROME_MAX_FONT_SCALE } from './ui/fontScale';
-import { hackClubColors, useTheme, useThemedStyles, type Theme } from '../theme';
+import { useTheme, useThemedStyles, type Theme } from '../theme';
 import type { IncidentLevel, SelectOption } from '../types';
 import { multiSelectSheet, optionsSheet, type MultiSelectSheetItem } from '../navigation/sheetData';
 import { useOpenSheet } from '../navigation/sheetPresenter';
@@ -273,7 +269,7 @@ export function MultiSelectField({
 }
 
 /** Console checkbox: a 16pt square, accent-filled with a tick when checked. */
-export function Checkbox({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
+function Checkbox({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
   const { tokens } = useTheme();
   const styles = useThemedStyles(makeStyles);
   return (
@@ -466,41 +462,6 @@ export function statusType(tone: StatusTone): StatusType {
   return tone === 'progress' ? 'in-progress' : tone;
 }
 
-/** The console's status indicator: an icon and a label, never color alone. */
-export function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
-  return <StatusIndicator type={statusType(tone)} label={label} />;
-}
-
-/**
- * Small console badge (12/20, radius 4). With a `color` it carries a dot in
- * that colour on a quiet fill, so a category hue survives in both schemes
- * without putting coloured text on a coloured background.
- */
-export function Badge({ label, color }: { label: string; color?: string | null }) {
-  const { tokens, radii } = useTheme();
-  const styles = useThemedStyles(makeStyles);
-  if (!color) return <KitBadge label={label} />;
-  return (
-    <View style={[styles.badge, { backgroundColor: tokens.shaded, borderRadius: radii.badge }]}>
-      <View style={[styles.badgeDot, { backgroundColor: color }]} />
-      <Text style={[styles.badgeText, { color: tokens.text }]} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_FONT_SCALE}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-const LEVEL_COLORS: Record<string, string> = {
-  red: hackClubColors.red,
-  amber: hackClubColors.orange,
-  green: hackClubColors.green,
-  blue: hackClubColors.blue,
-};
-
-export function levelColor(level?: IncidentLevel | null): string | undefined {
-  return level ? LEVEL_COLORS[level.color] : undefined;
-}
-
 /** The kit badge colour for a level: red and amber stand out, the rest stay grey. */
 export function levelBadgeColor(level?: IncidentLevel | null): BadgeColor {
   if (level?.color === 'red') return 'red';
@@ -557,19 +518,6 @@ export function LevelChart({ levels }: { levels: IncidentLevel[] }) {
       ))}
     </View>
   );
-}
-
-/** Console key-value pair; `row` (default) puts the label in a fixed column. */
-export function KeyValue({
-  label,
-  children,
-  layout = 'row',
-}: {
-  label: string;
-  children: ReactNode;
-  layout?: 'row' | 'stacked';
-}) {
-  return <KitKeyValue label={label} value={children} layout={layout} labelWidth={120} />;
 }
 
 /**
@@ -699,15 +647,6 @@ function makeStyles(theme: Theme) {
     },
     checkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: hitTarget, paddingVertical: spacing.xs },
     dateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    badge: {
-      alignSelf: 'flex-start',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.sm,
-    },
-    badgeDot: { width: 8, height: 8, borderRadius: radii.pill },
-    badgeText: { ...type.small, lineHeight: type.body.lineHeight },
     levelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm - 2, flexWrap: 'wrap' },
     levelText: { ...type.body, color: t.text2 },
     chart: { gap: 0 },

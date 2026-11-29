@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useCallback, useState, useRef } from 'react'
 import type * as Notifications from 'expo-notifications';
 import { ActivityIndicator, View, StyleSheet, Platform } from 'react-native';
 import { useAppShortcutLaunch } from './src/hooks/useAppShortcutLaunch';
+import { useLaunchLink } from './src/hooks/useLaunchLink';
 import {
   NavigationContainer,
   DefaultTheme,
@@ -35,9 +36,9 @@ import { ScannerScreen } from './src/screens/ScannerScreen';
 
 import { SearchScreen } from './src/screens/SearchScreen';
 import { ParticipantDetailScreen } from './src/screens/ParticipantDetailScreen';
-import { MyTicketsScreen } from './src/screens/MyTicketsScreen';
 import { EventSwitcherScreen } from './src/components/EventSwitcher';
 import { EventTicketScreen, TicketDetailScreen } from './src/screens/TicketDetailScreen';
+import { TicketLinkScreen } from './src/screens/TicketLinkScreen';
 import { useSwitcherEvents } from './src/hooks/useSwitcherEvents';
 import { EventTicketContext } from './src/hooks/useEventTicket';
 import { ticketForEvent } from './src/services/eventSwitcher';
@@ -242,13 +243,13 @@ function TravelTab() {
 }
 
 /**
- * The attendee's stack: their tickets, each pushing its pass. An organizer
- * who picks an event they attend gets the pass alone as its home.
+ * The attendee's stack: an event's pass as its home (the switcher resets to
+ * it), and what the pass opens. A link or push into it without a pass open
+ * (attend://messages, say) has the screen alone, over the switcher or tabs.
  */
 function PassStackNavigator() {
   return (
     <PassStack.Navigator screenOptions={STACK_OPTIONS}>
-      <PassStack.Screen name="MyTickets" component={MyTicketsScreen} />
       <PassStack.Screen
         name="TicketDetail"
         component={TicketDetailScreen}
@@ -421,6 +422,7 @@ function RootNavigator() {
           <Stack.Screen name="EventSwitcher" component={EventSwitcherScreen} options={HOME_OPTIONS} />
           {isOrganizer && <Stack.Screen name="Main" component={MainTabs} options={HOME_OPTIONS} />}
           <Stack.Screen name="ParticipantMain" component={PassStackNavigator} options={HOME_OPTIONS} />
+          <Stack.Screen name="TicketLink" component={TicketLinkScreen} options={HOME_OPTIONS} />
           {user?.global_admin ? (
             <Stack.Screen
               name="IdCheck"
@@ -477,6 +479,9 @@ const linking: LinkingOptions<RootStackParamList> = {
   // Kiosk mode takes no links: navigating would dismiss it without the PIN.
   // This also covers home screen shortcuts, which are re-opened as links.
   filter: () => !isKioskLocked(),
+  // A link that launched the app waits for the session (useLaunchLink): read
+  // now, while it loads, it would meet only the sign-in screen and be dropped.
+  getInitialURL: () => null,
   // Scan and People live in Main (organizers only), and Travel only for an
   // event with travel; a link to a route this user doesn't have opens their
   // home instead of doing nothing.
@@ -525,11 +530,12 @@ function AppNavigation() {
   // a link opened then would be consumed and dropped.
   const routingReady = navigationReady && !state.auth.isLoading && state.auth.isAuthenticated;
   useAppShortcutLaunch(routingReady);
+  useLaunchLink(routingReady);
   const handledPushRef = useRef<string | null>(null);
 
   // Tapping an organizer-message push opens that message in the inbox (it
   // carries the message id); an older payload without one opens the
-  // participant's tickets as before. Taps that arrive before the app can
+  // switcher, which lists the user's tickets. Taps that arrive before the app can
   // route (a cold start, still signing in) are left as the "last response"
   // and picked up by the effect below once it can (or once the user
   // has signed in).
@@ -543,14 +549,13 @@ function AppNavigation() {
     const data = response.notification.request.content.data as { type?: string; message_id?: string } | undefined;
     if (data?.type !== 'message' || isKioskLocked()) return;
     if (data.message_id) {
-      // `initial: false` keeps the ticket list under it to go back to.
+      // Over the pass when one is open, else above the switcher.
       navigationRef.navigate('ParticipantMain', {
         screen: 'InboxMessage',
         params: { messageId: data.message_id },
-        initial: false,
       });
     } else {
-      navigationRef.navigate('ParticipantMain');
+      navigationRef.navigate('EventSwitcher');
     }
   }, [routingReady]);
 
@@ -576,10 +581,8 @@ function AppNavigation() {
       navigationRef.navigate('Main', { screen: 'Scanner' });
     };
 
+    // A link that launched the app arrives here too, re-opened by useLaunchLink.
     const subscription = Linking.addEventListener('url', (event) => openScanner(event.url));
-
-    // Handle initial URL (app opened from Live Activity)
-    Linking.getInitialURL().then(openScanner);
 
     return () => {
       subscription.remove();

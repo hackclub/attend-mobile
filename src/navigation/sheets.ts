@@ -101,6 +101,28 @@ interface NavigationLike {
 }
 
 /**
+ * The screen going back from a stack's bottom screen returns to: the one
+ * below it in the closest parent stack, not counting drawers. Undefined when
+ * the screen isn't at its stack's bottom, or there's nothing below.
+ */
+export function routeBelowStack(navigation: unknown): { name: string; params?: object } | undefined {
+  let nav = (navigation as NavigationLike | undefined)?.getParent() as NavigationLike | undefined;
+  while (nav) {
+    const state = nav.getState();
+    if (state && state.type === 'stack') {
+      // Up to the focused route, without drawers: the last is the screen
+      // holding this stack, and the one before it what's under that.
+      const screens = state.routes
+        .slice(0, (state.index ?? state.routes.length - 1) + 1)
+        .filter((route) => !isSheetRoute(route.name));
+      if (screens.length > 1) return screens[screens.length - 2];
+    }
+    nav = nav.getParent() as NavigationLike | undefined;
+  }
+  return undefined;
+}
+
+/**
  * Whether there's a screen to go back to, not counting drawers. On iOS a
  * drawer is a root-stack route, so while one is open React Navigation's own
  * canGoBack() is true everywhere under it, and screens flipped to showing a

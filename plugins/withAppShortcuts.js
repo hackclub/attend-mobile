@@ -1,5 +1,6 @@
 // Launcher shortcuts (Android) and home screen quick actions (iOS):
 // Scan, Search people and My tickets, each opening an attend:// deep link.
+// My tickets opens the pass pinned to the Lock Screen, else the switcher.
 //
 // Android: static shortcuts in res/xml/shortcuts.xml, referenced from the
 // launcher activity. Each launches MainActivity with a VIEW intent for the

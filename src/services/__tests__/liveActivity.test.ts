@@ -8,7 +8,12 @@ jest.mock('../../../modules/activity-controller/src', () => ({
   isTicketActivityRunning: jest.fn(() => false),
 }));
 
+jest.mock('../ticketActivity', () => ({
+  ticketActivityTicket: { clear: jest.fn().mockResolvedValue(undefined) },
+}));
+
 import * as native from '../../../modules/activity-controller/src';
+import { ticketActivityTicket } from '../ticketActivity';
 import { liveActivityService } from '../liveActivity';
 
 beforeEach(() => {
@@ -48,6 +53,8 @@ describe('liveActivityService', () => {
 
     expect(native.stopLiveActivity).toHaveBeenCalled();
     expect(native.stopTicketActivity).toHaveBeenCalled();
+    // so the Lock Screen link can't open a pass that is no longer pinned
+    expect(ticketActivityTicket.clear).toHaveBeenCalled();
   });
 
   it('syncState reads the native state', () => {

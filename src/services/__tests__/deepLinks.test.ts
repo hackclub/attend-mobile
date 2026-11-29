@@ -1,12 +1,18 @@
-import { fallbackToRegisteredRoute, homeRouteName, limitLinkParams, participantDetailTarget, preferOrganizerTabs } from '../deepLinks';
+import {
+  fallbackToRegisteredRoute,
+  homeRouteName,
+  limitLinkParams,
+  participantDetailTarget,
+  preferOrganizerTabs,
+} from '../deepLinks';
 
 const scan = { routes: [{ name: 'Main', state: { routes: [{ name: 'Scanner', state: { routes: [{ name: 'ScannerHome' }] } }] } }] };
 const tickets = { routes: [{ name: 'ParticipantMain' }] };
 
 describe('homeRouteName', () => {
-  it('prefers the organizer tabs, then tickets', () => {
+  it('prefers the organizer tabs, then the switcher', () => {
     expect(homeRouteName(['Main', 'ParticipantMain'])).toBe('Main');
-    expect(homeRouteName(['ParticipantMain', 'TicketDetail'])).toBe('ParticipantMain');
+    expect(homeRouteName(['EventSwitcher', 'ParticipantMain'])).toBe('EventSwitcher');
     expect(homeRouteName(['Login'])).toBeUndefined();
   });
 });
@@ -17,11 +23,11 @@ describe('fallbackToRegisteredRoute', () => {
     expect(fallbackToRegisteredRoute(tickets, ['Main', 'ParticipantMain'])).toBe(tickets);
   });
 
-  it('sends a participant-only user from Scan to their tickets', () => {
-    expect(fallbackToRegisteredRoute(scan, ['ParticipantMain', 'TicketDetail'])).toEqual(tickets);
+  it('sends a participant-only user from Scan to the switcher', () => {
+    expect(fallbackToRegisteredRoute(scan, ['EventSwitcher', 'ParticipantMain'])).toEqual({ routes: [{ name: 'EventSwitcher' }] });
   });
 
-  it('sends an organizer-only user from My tickets to the event tabs', () => {
+  it('sends an organizer-only user from an attendee link to the event tabs', () => {
     expect(fallbackToRegisteredRoute(tickets, ['Main', 'SwitchEventSheet'])).toEqual({ routes: [{ name: 'Main' }] });
   });
 
@@ -69,12 +75,12 @@ describe('preferOrganizerTabs', () => {
     routes: [
       {
         name: 'ParticipantMain',
-        state: { index: 1, routes: [{ name: 'MyTickets' }, { name: 'IncidentReport' }] },
+        state: { routes: [{ name: 'IncidentReport' }] },
       },
     ],
   };
   const inbox = {
-    routes: [{ name: 'ParticipantMain', state: { index: 1, routes: [{ name: 'MyTickets' }, { name: 'Inbox' }] } }],
+    routes: [{ name: 'ParticipantMain', state: { routes: [{ name: 'Inbox' }] } }],
   };
 
   it("opens an organizer's incident report link on the Overview", () => {

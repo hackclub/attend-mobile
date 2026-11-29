@@ -515,6 +515,7 @@ class SyncService {
           key === STORAGE_KEYS.LAST_SYNC ||
           key === STORAGE_KEYS.EVENTS ||
           key === STORAGE_KEYS.TICKETS ||
+          key === STORAGE_KEYS.TICKET_ACTIVITY ||
           key === STORAGE_KEYS.CURRENT_EVENT
         ) {
           await asyncStorage.remove(key);

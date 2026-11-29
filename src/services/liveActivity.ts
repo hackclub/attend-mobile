@@ -7,6 +7,7 @@ import {
   stopTicketActivity,
   isTicketActivityRunning,
 } from '../../modules/activity-controller/src';
+import { ticketActivityTicket } from './ticketActivity';
 
 interface LiveActivityState {
   eventId: string | null;
@@ -107,6 +108,7 @@ class LiveActivityService {
     const results = await Promise.allSettled([
       this.isRunning() ? this.stop() : Promise.resolve(true),
       isTicketActivityRunning() ? stopTicketActivity() : Promise.resolve(true),
+      ticketActivityTicket.clear(),
     ]);
     results.forEach(result => {
       if (result.status === 'rejected') {

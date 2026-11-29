@@ -29,6 +29,7 @@ import {
   openLiveUpdateSettings,
 } from '../../modules/activity-controller/src';
 import { api } from '../services/api';
+import { ticketActivityTicket } from '../services/ticketActivity';
 import { eventStatus } from '../services/eventStatus';
 import { useBannerStatusBar } from '../hooks/useBannerStatusBar';
 import { useEventTicket } from '../hooks/useEventTicket';
@@ -64,9 +65,9 @@ function formatFlightWhen(iso?: string): string {
 }
 
 /**
- * The attendee's pass for one event. Pushed from the ticket list, and also
- * used as the top-level view of an event the user only attends, so it must
- * not assume there is a screen to go back to or a tab bar below it.
+ * The attendee's pass for one event: the home of an event the user attends,
+ * and pushed from a message about it, so it must not assume there is a
+ * screen to go back to or a tab bar below it.
  */
 export function TicketDetailScreen() {
   const route = useRoute<TicketDetailRoute>();
@@ -126,8 +127,8 @@ function PassView({ initial, inTabs = false }: { initial: Ticket; inTabs?: boole
   const banner = eventBannerText(event, 'Attendee', now);
   const venue = event.location_address || event.location_city || event.location_country || 'TBA';
   const ended = eventStatus(event, { now })?.phase === 'ended';
-  // Pushed from the ticket list it has a way back; as an event's home (an
-  // event the user only attends) it has the account avatar instead.
+  // Pushed from a message it has a way back; as an event's home (an event
+  // the user attends) it has the account avatar instead.
   // (A drawer open over the pass doesn't count: see canGoBackPastSheets.)
   const canGoBack = canGoBackPastSheets(navigation);
   // As the home for an event the user attends (organizer or not), the banner
@@ -161,6 +162,7 @@ function PassView({ initial, inTabs = false }: { initial: Ticket; inTabs?: boole
   const toggleLiveActivity = async () => {
     if (liveActivityOn) {
       await stopTicketActivity();
+      void ticketActivityTicket.clear();
       setLiveActivityOn(false);
       return;
     }
@@ -171,6 +173,8 @@ function PassView({ initial, inTabs = false }: { initial: Ticket; inTabs?: boole
       event.starts_at || new Date().toISOString(),
       ticket.checked_in,
     );
+    // Tapping it opens attend://my-tickets, which comes back to this pass.
+    if (ok) void ticketActivityTicket.set(ticket);
     if (!ok) {
       if (Platform.OS === 'android') {
         Alert.alert(

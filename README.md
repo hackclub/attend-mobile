@@ -22,7 +22,7 @@ Built with Expo / React Native, with native modules for Live Activities / Androi
 
 **For participants:**
 
-- **My tickets** — view event tickets with QR codes
+- **Passes** — each event's ticket with its QR code, picked from the event switcher
 - **Apple Wallet & Google Wallet** — add tickets as wallet passes
 - **Live Activities / Live Updates** — event-day ticket status on the Lock Screen and Dynamic Island (iOS) or as a live notification (Android)
 - **Push notifications** — event updates from organizers
