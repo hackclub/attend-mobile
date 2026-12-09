@@ -11,11 +11,11 @@ import {
   createAttemptId,
   failedResult,
   invalidTicketResult,
+  orderScanContexts,
   parseQRCode,
   resultFromResponse,
   retryableFailure,
   savedResult,
-  scannableContexts,
   type ScannerResult,
 } from '../services/scannerCore';
 import { verifySignedTicket, type CheckinCodeMaterial } from '../services/signedTicket';
@@ -71,7 +71,7 @@ export function useScanner(options: {
   );
 
   const applyContexts = useCallback((eventId: string, allContexts: ScanContext[]) => {
-    const contexts = scannableContexts(allContexts);
+    const contexts = orderScanContexts(allContexts);
     setScanContexts(contexts);
     setContextsEventId(eventId);
     setSelectedContextId(current => {
@@ -83,7 +83,7 @@ export function useScanner(options: {
       if (current && contexts.some(context => context.id === current)) return current;
       // Nothing is preselected: staff pick where they are scanning people in.
       // An event with a single context has nothing to pick between.
-      return allContexts.length === 1 ? allContexts[0].id : null;
+      return contexts.length === 1 ? contexts[0].id : null;
     });
   }, [lockedContextId]);
 
