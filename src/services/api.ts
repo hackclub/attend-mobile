@@ -9,7 +9,7 @@ import type {
   BroadcastMessage,
   CreateScanOptions,
   CreateScanResponse,
-  EscalationInput,
+  HqReportInput,
   Event,
   InboxMessage,
   InboxPage,
@@ -439,34 +439,27 @@ class ApiClient {
   async createIncident(
     eventId: string,
     incident: IncidentInput,
-    escalation?: EscalationInput | null
+    hqReport?: HqReportInput | null
   ): Promise<WithNotice<Incident>> {
     const response = await this.request<{ incident: Incident; notice?: string }>(
       `/api/v1/events/${eventId}/incidents`,
       {
         method: 'POST',
-        body: JSON.stringify({ incident, escalate: !!escalation, escalation: escalation ?? undefined }),
+        body: JSON.stringify({ incident, hq_report: hqReport ?? undefined }),
       }
     );
     return { record: response.incident, notice: response.notice };
   }
 
-  async updateIncident(eventId: string, incidentId: string, incident: IncidentInput): Promise<WithNotice<Incident>> {
-    const response = await this.request<{ incident: Incident; notice?: string }>(
-      `/api/v1/events/${eventId}/incidents/${incidentId}`,
-      { method: 'PATCH', body: JSON.stringify({ incident }) }
-    );
-    return { record: response.incident, notice: response.notice };
-  }
-
-  async escalateIncident(
+  async updateIncident(
     eventId: string,
     incidentId: string,
-    escalation: EscalationInput
+    incident: IncidentInput,
+    hqReport?: HqReportInput | null
   ): Promise<WithNotice<Incident>> {
     const response = await this.request<{ incident: Incident; notice?: string }>(
-      `/api/v1/events/${eventId}/incidents/${incidentId}/escalate`,
-      { method: 'POST', body: JSON.stringify({ escalation }) }
+      `/api/v1/events/${eventId}/incidents/${incidentId}`,
+      { method: 'PATCH', body: JSON.stringify({ incident, hq_report: hqReport ?? undefined }) }
     );
     return { record: response.incident, notice: response.notice };
   }

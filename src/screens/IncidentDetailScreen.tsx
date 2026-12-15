@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -19,7 +18,6 @@ import { api } from '../services/api';
 import {
   Badge,
   Button,
-  CheckboxRow,
   ErrorView,
   Field,
   KeyValue,
@@ -57,10 +55,6 @@ export function IncidentDetailScreen() {
   const [commentError, setCommentError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
 
-  const [escalateOpen, setEscalateOpen] = useState(false);
-  const [phone, setPhone] = useState('');
-  const [emergency, setEmergency] = useState(false);
-  const [escalating, setEscalating] = useState(false);
 
   const load = useCallback(async () => {
     if (!event) return;
@@ -79,7 +73,6 @@ export function IncidentDetailScreen() {
       .getIncidentFormOptions(event.id)
       .then(opts => {
         setOptions(opts);
-        setPhone(opts.reporter_phone ?? '');
       })
       .catch(() => {});
   }, [event]);
@@ -138,39 +131,6 @@ export function IncidentDetailScreen() {
     }
   };
 
-  const escalateNow = () => {
-    if (!phone.trim()) {
-      Alert.alert('Add a number HQ can call you on.');
-      return;
-    }
-    const line = incident.severity === options?.emergency_level
-      ? "S0 pages Hack Club HQ's safeguarding team by phone right now. Continue?"
-      : "This files a confidential report with Hack Club HQ's safeguarding team. Continue?";
-    Alert.alert('Escalate to Hack Club HQ', line, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Escalate',
-        style: 'destructive',
-        onPress: async () => {
-          setEscalating(true);
-          try {
-            const result = await api.escalateIncident(event.id, incident.id, {
-              reporter_phone: phone.trim(),
-              emergency_services_called: emergency,
-            });
-            setIncident(result.record);
-            setEscalateOpen(false);
-            if (result.notice) Alert.alert(result.notice);
-          } catch (e) {
-            Alert.alert("Couldn't escalate", e instanceof Error ? e.message : 'Please try again.');
-          } finally {
-            setEscalating(false);
-          }
-        },
-      },
-    ]);
-  };
-
   const people = (list: { id: string; name: string }[], empty: string) =>
     list.length ? (
       <View style={styles.people}>
@@ -200,40 +160,13 @@ export function IncidentDetailScreen() {
         {incident.hq_report ? (
           <Notice tone="info">
             <Text style={styles.noticeText}>
-              <Text style={styles.bold}>Escalated to Hack Club HQ</Text> {formatDateTime(incident.hq_report.created_at)}.
+              <Text style={styles.bold}>Filed with Hack Club HQ</Text> {formatDateTime(incident.hq_report.created_at)}.
             </Text>
             <View style={styles.inline}>
               <Text style={styles.noticeText}>HQ status:</Text>
               <StatusPill tone={INCIDENT_STATUS_TONES[incident.hq_report.status] ?? 'info'} label={humanize(incident.hq_report.status)} />
             </View>
           </Notice>
-        ) : incident.permissions.escalate ? (
-          <Section
-            title="Escalate to Hack Club HQ"
-            description="Files a confidential report with HQ's safeguarding team. They see this incident's summary, details and actions taken."
-            right={escalateOpen ? undefined : <Button title="Escalate…" onPress={() => setEscalateOpen(true)} />}
-          >
-            {escalateOpen ? (
-              <>
-                <Field label="Number HQ can call you on" description="Include the country code, for example +1 555 555 0100.">
-                  <TextField value={phone} onChangeText={setPhone} keyboardType="phone-pad" textContentType="telephoneNumber" />
-                </Field>
-                <Text style={styles.muted}>
-                  HQ responds at the incident’s level: S0 pages the safeguarding team’s phones within minutes, S1 within
-                  the hour, S2 within 12 hours.
-                </Text>
-                <CheckboxRow
-                  label="Emergency services (police, ambulance) have been called"
-                  checked={emergency}
-                  onChange={setEmergency}
-                />
-                <View style={styles.actions}>
-                  <Button title="Cancel" variant="link" onPress={() => setEscalateOpen(false)} />
-                  <Button title="Escalate to HQ" variant="primary" onPress={escalateNow} loading={escalating} />
-                </View>
-              </>
-            ) : null}
-          </Section>
         ) : null}
 
         <Section title="Overview">

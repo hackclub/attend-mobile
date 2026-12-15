@@ -167,7 +167,7 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
           key: 'incidents',
           icon: 'shield-checkmark-outline',
           label: 'Incidents',
-          detail: 'Log and escalate to HQ',
+          detail: 'Log and track for your team',
           tint: colors.orange,
           onPress: () => openStack('IncidentList'),
         }

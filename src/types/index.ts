@@ -663,7 +663,6 @@ export interface Incident extends IncidentSummary {
     comment: boolean;
     change_status: boolean;
     view_casework: boolean;
-    escalate: boolean;
   };
 }
 
@@ -696,7 +695,8 @@ export interface IncidentInput {
   medications_attributes: (IncidentMedication & { _destroy?: boolean })[];
 }
 
-export interface EscalationInput {
+// What the HQ report for an S0 or S1 incident needs beyond the incident.
+export interface HqReportInput {
   reporter_phone: string;
   emergency_services_called: boolean;
 }
