@@ -108,8 +108,8 @@ export function IncidentListScreen() {
   const header = (
     <View style={styles.header}>
       <Text style={styles.description}>
-        Private to your event team. Turn on “Escalate to Hack Club HQ” on a new incident, or escalate an
-        existing one from its page, to involve HQ’s safeguarding team.
+        Private to your event team. S0 and S1 incidents are also filed with Hack Club HQ’s safeguarding team
+        automatically.
       </Text>
       {levels.length ? (
         <TouchableOpacity onPress={() => setShowChart(v => !v)} style={styles.chartToggle}>

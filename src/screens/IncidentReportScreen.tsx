@@ -208,8 +208,8 @@ export function IncidentReportScreen() {
     setSubmitted(false);
   };
 
-  // An organizer is better served by their event's incident log, which can
-  // escalate to HQ with the same people notified.
+  // An organizer is better served by their event's incident log, which files
+  // S0 and S1 incidents with HQ, with the same people notified.
   const openEventLog = async (eventId: string) => {
     const target = state.events.find(e => e.id === eventId);
     if (!target) return;
@@ -286,8 +286,8 @@ export function IncidentReportScreen() {
           <Notice tone="info">
             <Text style={[styles.noticeText, styles.bold]}>Organizing one of these events?</Text>
             <Text style={styles.noticeText}>
-              Your event’s Incidents page keeps a record for your team and can escalate to HQ from there, with the
-              same people notified:
+              Your event’s Incidents page keeps a record for your team, and S0 and S1 incidents logged there are filed
+              with HQ automatically, with the same people notified:
             </Text>
             {linkableOrganizerEvents.map(e => (
               <Text key={e.id} style={[styles.noticeText, styles.link]} onPress={() => openEventLog(e.id)}>

@@ -16,7 +16,6 @@ import {
   Notice,
   Section,
   SelectField,
-  SwitchRow,
   TextField,
 } from '../components/forms';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
@@ -64,7 +63,10 @@ export function IncidentFormScreen() {
   const [medicationDispensed, setMedicationDispensed] = useState(false);
   const [medications, setMedications] = useState<MedicationRow[]>([blankMedication()]);
   const [visibleRoles, setVisibleRoles] = useState<string[]>([]);
-  const [escalate, setEscalate] = useState(false);
+  // S0 and S1 incidents are filed with Hack Club HQ on save. An edit files
+  // only when it moves an incident without an HQ report into S0/S1.
+  const [filedWithHq, setFiledWithHq] = useState(false);
+  const [savedSeverity, setSavedSeverity] = useState('');
   const [reporterPhone, setReporterPhone] = useState('');
   const [emergencyServices, setEmergencyServices] = useState(false);
 
@@ -80,6 +82,8 @@ export function IncidentFormScreen() {
       if (incident) {
         setCategory(incident.category);
         setSeverity(incident.severity);
+        setSavedSeverity(incident.severity);
+        setFiledWithHq(!!incident.hq_report);
         setStatus(incident.status);
         setOccurredAt(incident.occurred_at ? new Date(incident.occurred_at) : null);
         setLocation(incident.location ?? '');
@@ -113,6 +117,8 @@ export function IncidentFormScreen() {
   }, [navigation, editing]);
 
   const medical = category === 'medical';
+  const filesWithHq =
+    (severity === 's0' || severity === 's1') && !filedWithHq && (!editing || severity !== savedSeverity);
   const liveMedications = medications.filter(m => !m._destroy);
 
   const levelOptions = useMemo(
@@ -145,7 +151,7 @@ export function IncidentFormScreen() {
     const missing: string[] = [];
     if (!category) missing.push('Category is required.');
     if (!severity) missing.push('Level is required.');
-    if (escalate && !reporterPhone.trim()) missing.push('Add a number HQ can call you on.');
+    if (filesWithHq && !reporterPhone.trim()) missing.push('Add a number HQ can call you on.');
     if (missing.length) {
       setErrors(missing);
       return;
@@ -156,15 +162,14 @@ export function IncidentFormScreen() {
       setErrors([]);
       try {
         const input = buildInput();
+        const hqReport = filesWithHq
+          ? { reporter_phone: reporterPhone.trim(), emergency_services_called: emergencyServices }
+          : null;
         const result = editing
-          ? await api.updateIncident(event.id, incidentId!, input)
-          : await api.createIncident(
-              event.id,
-              input,
-              escalate ? { reporter_phone: reporterPhone.trim(), emergency_services_called: emergencyServices } : null
-            );
+          ? await api.updateIncident(event.id, incidentId!, input, hqReport)
+          : await api.createIncident(event.id, input, hqReport);
         // Whether the HQ half went through is worth saying; a plain save isn't.
-        if (!editing && escalate && result.notice) Alert.alert(result.notice);
+        if (filesWithHq && result.notice) Alert.alert(result.notice);
         navigation.replace('IncidentDetail', { incidentId: result.record.id });
       } catch (e) {
         setErrors([e instanceof Error ? e.message : 'Could not save the incident.']);
@@ -173,13 +178,13 @@ export function IncidentFormScreen() {
       }
     };
 
-    // The web form confirms before it escalates, and an S0 says it will ring
-    // HQ's phones.
-    if (!editing && escalate) {
+    // The web form confirms before a save that files with HQ, and an S0 says
+    // it will ring HQ's phones.
+    if (filesWithHq) {
       const line = severity === options.emergency_level
-        ? "S0 pages Hack Club HQ's safeguarding team by phone right now. Continue?"
-        : "This files a confidential report with Hack Club HQ's safeguarding team. Continue?";
-      Alert.alert('Escalate to Hack Club HQ', line, [
+        ? "S0 files a report with Hack Club HQ and rings their safeguarding team's phones right now. Continue?"
+        : "S1 files a confidential report with Hack Club HQ's safeguarding team. Continue?";
+      Alert.alert('File with Hack Club HQ', line, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Continue', style: 'destructive', onPress: save },
       ]);
@@ -306,30 +311,23 @@ export function IncidentFormScreen() {
           ))}
         </Section>
 
-        {!editing ? (
-          <Section title="Hack Club HQ">
-            <SwitchRow
-              label="Escalate to Hack Club HQ"
-              description="Files a confidential report with HQ's safeguarding team. They're notified by email and Slack, and an S0 rings their phones. Conduct incidents also post to the HQ Firehouse channel."
-              value={escalate}
-              onChange={setEscalate}
+        {filesWithHq ? (
+          <Section
+            title="Hack Club HQ"
+            description="S0 and S1 incidents are filed with Hack Club HQ's safeguarding team when you save. They're notified by email and Slack, and an S0 rings their phones."
+          >
+            <Field label="Number HQ can call you on" description="Include the country code, for example +1 555 555 0100.">
+              <TextField value={reporterPhone} onChangeText={setReporterPhone} keyboardType="phone-pad" textContentType="telephoneNumber" />
+            </Field>
+            <Text style={styles.hint}>
+              HQ responds at the incident’s level: S0 pages the safeguarding team’s phones within minutes, S1 within
+              the hour.
+            </Text>
+            <CheckboxRow
+              label="Emergency services (police, ambulance) have been called"
+              checked={emergencyServices}
+              onChange={setEmergencyServices}
             />
-            {escalate ? (
-              <>
-                <Field label="Number HQ can call you on" description="Include the country code, for example +1 555 555 0100.">
-                  <TextField value={reporterPhone} onChangeText={setReporterPhone} keyboardType="phone-pad" textContentType="telephoneNumber" />
-                </Field>
-                <Text style={styles.hint}>
-                  HQ responds at the incident’s level: S0 pages the safeguarding team’s phones within minutes, S1 within
-                  the hour, S2 within 12 hours.
-                </Text>
-                <CheckboxRow
-                  label="Emergency services (police, ambulance) have been called"
-                  checked={emergencyServices}
-                  onChange={setEmergencyServices}
-                />
-              </>
-            ) : null}
           </Section>
         ) : null}
 
