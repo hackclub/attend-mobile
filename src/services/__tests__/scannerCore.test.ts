@@ -1,13 +1,14 @@
 import type { CreateScanResponse, Participant, ScanContext } from '../../types';
 import {
   SameCodeGate,
+  contextWindowStatus,
   failedResult,
   invalidTicketResult,
+  orderScanContexts,
   parseQRCode,
   responseOutcome,
   resultFromResponse,
   savedResult,
-  scannableContexts,
 } from '../scannerCore';
 
 function participant(overrides: Partial<Participant> = {}): Participant {
@@ -164,7 +165,7 @@ describe('authoritative result mapping', () => {
   });
 });
 
-describe('scannableContexts', () => {
+describe('scan context windows', () => {
   function scanContext(overrides: Partial<ScanContext> & { id: string }): ScanContext {
     return {
       name: overrides.id,
@@ -184,7 +185,7 @@ describe('scannableContexts', () => {
     jest.useRealTimers();
   });
 
-  it('offers the contexts open right now, earliest start first', () => {
+  it('puts the contexts open right now first, earliest start first, and keeps the rest', () => {
     const lunch = scanContext({
       id: 'lunch',
       starts_at: '2026-08-24T12:00:00-04:00',
@@ -201,11 +202,26 @@ describe('scannableContexts', () => {
       ends_at: '2026-08-24T21:00:00-04:00',
     });
 
-    expect(scannableContexts([lunch, workshop, dinner]).map(c => c.id))
-      .toEqual(['workshop', 'lunch']);
+    expect(orderScanContexts([lunch, workshop, dinner]).map(c => c.id))
+      .toEqual(['workshop', 'lunch', 'dinner']);
   });
 
-  it("falls back to today's contexts, scheduled ones before unscheduled", () => {
+  it('never drops a context, even when exactly one is open', () => {
+    // The scanner shows a single context with no way to switch, so dropping
+    // the others here would strand staff on the open one.
+    const breakfast = scanContext({
+      id: 'breakfast',
+      starts_at: '2026-08-24T14:00:00-04:00',
+      ends_at: '2026-08-24T16:00:00-04:00',
+    });
+    const venue = scanContext({ id: 'venue' });
+    const departure = scanContext({ id: 'departure', starts_at: '2026-08-26T08:00:00-04:00' });
+
+    expect(orderScanContexts([departure, venue, breakfast]).map(c => c.id))
+      .toEqual(['breakfast', 'venue', 'departure']);
+  });
+
+  it("orders today's contexts after the open ones, scheduled before unscheduled, then other days", () => {
     const registration = scanContext({
       id: 'registration',
       starts_at: '2026-08-24T08:00:00-04:00',
@@ -219,16 +235,30 @@ describe('scannableContexts', () => {
     const anytime = scanContext({ id: 'anytime', position: 1 });
     const alsoAnytime = scanContext({ id: 'also-anytime', position: 0 });
 
-    expect(scannableContexts([anytime, alsoAnytime, tomorrow, registration]).map(c => c.id))
-      .toEqual(['registration', 'also-anytime', 'anytime']);
+    expect(orderScanContexts([anytime, alsoAnytime, tomorrow, registration]).map(c => c.id))
+      .toEqual(['registration', 'also-anytime', 'anytime', 'tomorrow']);
   });
 
   it('keeps every context when none belongs to today', () => {
     const yesterday = scanContext({ id: 'yesterday', starts_at: '2026-08-23T08:00:00-04:00' });
     const tomorrow = scanContext({ id: 'tomorrow', starts_at: '2026-08-25T08:00:00-04:00' });
 
-    expect(scannableContexts([tomorrow, yesterday]).map(c => c.id))
+    expect(orderScanContexts([tomorrow, yesterday]).map(c => c.id))
       .toEqual(['yesterday', 'tomorrow']);
+  });
+
+  it.each([
+    ['inside both bounds', '2026-08-24T14:00:00-04:00', '2026-08-24T16:00:00-04:00', 'open'],
+    ['on the closing minute', '2026-08-24T14:00:00-04:00', '2026-08-24T15:00:00-04:00', 'open'],
+    ['before it opens', '2026-08-24T16:00:00-04:00', '2026-08-24T18:00:00-04:00', 'closed'],
+    ['after it closes', '2026-08-24T12:00:00-04:00', '2026-08-24T14:00:00-04:00', 'closed'],
+    ['after a start with no end', '2026-08-24T12:00:00-04:00', undefined, 'open'],
+    ['before a start with no end', '2026-08-24T16:00:00-04:00', undefined, 'closed'],
+    ['before an end with no start', undefined, '2026-08-24T16:00:00-04:00', 'open'],
+    ['after an end with no start', undefined, '2026-08-24T14:00:00-04:00', 'closed'],
+    ['with no window', undefined, undefined, 'unscheduled'],
+  ] as const)('reads a context %s', (_label, starts_at, ends_at, expected) => {
+    expect(contextWindowStatus(scanContext({ id: 'c', starts_at, ends_at }))).toBe(expected);
   });
 });
 

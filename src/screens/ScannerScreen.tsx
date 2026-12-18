@@ -28,6 +28,7 @@ import { useScanFeedback } from '../hooks/useScanFeedback';
 import { useScanner } from '../hooks/useScanner';
 import { useScannerPowerMode } from '../hooks/useScannerPowerMode';
 import { useNFC } from '../hooks/useNFC';
+import { contextWindowStatus, type ContextWindowStatus } from '../services/scannerCore';
 import { colors } from '../theme/colors';
 import type { Participant, RootStackParamList, ScanContext } from '../types';
 
@@ -50,6 +51,38 @@ function ContextIcon({ context, color = colors.white }: { context: ScanContext; 
       color={color}
     />
   );
+}
+
+// Whether the context's scanning window is open right now. Contexts with no
+// window get no tag: they are always fair game. `onAccent` is for a tag on the
+// red selected row, where green and gray text would not read.
+function ContextWindowTag({ status, onAccent = false }: { status: ContextWindowStatus; onAccent?: boolean }) {
+  if (status === 'unscheduled') return null;
+  const open = status === 'open';
+  const color = onAccent ? colors.white : open ? colors.green : colors.gray[400];
+  return (
+    <View style={styles.contextWindowTag} accessible={false}>
+      {open ? <View style={[styles.contextWindowDot, { backgroundColor: color }]} /> : null}
+      <Text style={[styles.contextWindowText, { color }]}>{open ? 'Open now' : 'Not open'}</Text>
+    </View>
+  );
+}
+
+function contextAccessibilityName(context: ScanContext, status: ContextWindowStatus): string {
+  if (status === 'open') return `${context.name}, open now`;
+  if (status === 'closed') return `${context.name}, not open`;
+  return context.name;
+}
+
+// Re-renders once a minute, so open/not-open tags follow the clock while the
+// scanner sits on screen.
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
 }
 
 export function ScannerScreen() {
@@ -483,6 +516,8 @@ function ContextSelector({
   onToggle: () => void;
   onSelect: (contextId: string) => void;
 }) {
+  const now = useMinuteClock();
+
   if (isLoading && contexts.length === 0) {
     return (
       <View style={styles.contextLoading}>
@@ -495,27 +530,32 @@ function ContextSelector({
   if (contexts.length === 0) return null;
 
   if (contexts.length === 1) {
+    const onlyStatus = contextWindowStatus(contexts[0], now);
     if (!selectedContext) {
       return (
         <Pressable
           style={({ pressed }) => [styles.singleContext, pressed && styles.pressed]}
           onPress={() => onSelect(contexts[0].id)}
           accessibilityRole="button"
-          accessibilityLabel={`Confirm scan context: ${contexts[0].name}`}
+          accessibilityLabel={`Confirm scan context: ${contextAccessibilityName(contexts[0], onlyStatus)}`}
         >
           <ContextIcon context={contexts[0]} color={colors.gray[200]} />
           <Text style={styles.singleContextText}>Confirm {contexts[0].name}</Text>
+          <ContextWindowTag status={onlyStatus} />
           <Ionicons name="checkmark-circle-outline" size={19} color={colors.white} />
         </Pressable>
       );
     }
     return (
-      <View style={styles.singleContext}>
+      <View style={styles.singleContext} accessible accessibilityLabel={contextAccessibilityName(contexts[0], onlyStatus)}>
         <ContextIcon context={contexts[0]} color={colors.gray[200]} />
         <Text style={styles.singleContextText} numberOfLines={1}>{contexts[0].name}</Text>
+        <ContextWindowTag status={onlyStatus} />
       </View>
     );
   }
+
+  const selectedStatus = selectedContext ? contextWindowStatus(selectedContext, now) : 'unscheduled';
 
   return (
     <View style={styles.contextSelector}>
@@ -528,13 +568,14 @@ function ContextSelector({
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: isOpen }}
-        accessibilityLabel={`Scan context: ${selectedContext?.name || 'not chosen'}`}
+        accessibilityLabel={`Scan context: ${selectedContext ? contextAccessibilityName(selectedContext, selectedStatus) : 'not chosen'}`}
         accessibilityHint={selectedContext ? undefined : 'Choose a context before scanning'}
       >
         {selectedContext ? <ContextIcon context={selectedContext} /> : null}
         <Text style={styles.contextButtonText} numberOfLines={1}>
           {selectedContext?.name || 'Choose a context'}
         </Text>
+        <ContextWindowTag status={selectedStatus} />
         <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.white} />
       </Pressable>
 
@@ -543,6 +584,7 @@ function ContextSelector({
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
             {contexts.map(context => {
               const selected = selectedContextId === context.id;
+              const status = contextWindowStatus(context, now);
               return (
                 <Pressable
                   key={context.id}
@@ -554,11 +596,13 @@ function ContextSelector({
                   onPress={() => onSelect(context.id)}
                   accessibilityRole="menuitem"
                   accessibilityState={{ selected }}
+                  accessibilityLabel={contextAccessibilityName(context, status)}
                 >
                   <ContextIcon context={context} color={selected ? colors.white : colors.gray[300]} />
                   <Text style={[styles.contextOptionText, selected && styles.contextOptionTextSelected]} numberOfLines={1}>
                     {context.name}
                   </Text>
+                  <ContextWindowTag status={status} onAccent={selected} />
                   {selected ? <Ionicons name="checkmark" size={19} color={colors.white} /> : null}
                 </Pressable>
               );
@@ -799,6 +843,9 @@ const styles = StyleSheet.create({
   contextOptionPressed: { backgroundColor: colors.gray[700] },
   contextOptionText: { flex: 1, color: colors.gray[200], fontSize: 15, fontWeight: '600' },
   contextOptionTextSelected: { color: colors.white, fontWeight: '800' },
+  contextWindowTag: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  contextWindowDot: { width: 7, height: 7, borderRadius: 4 },
+  contextWindowText: { fontSize: 13, fontWeight: '700' },
   contextLoading: { minHeight: 48, marginHorizontal: 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 9 },
   contextLoadingText: { color: colors.gray[200], fontSize: 14, fontWeight: '600' },
   singleContext: { minHeight: 42, marginHorizontal: 18, paddingHorizontal: 13, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, backgroundColor: 'rgba(15,23,42,0.75)' },
