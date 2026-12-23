@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { api } from '../services/api';
 import { authService } from '../services/auth';
 import { syncService, SyncStatus } from '../services/sync';
 import { notificationService } from '../services/notifications';
 import { liveActivityService } from '../services/liveActivity';
-import { mergeParticipant, type ParticipantUpdate } from '../services/participantIndex';
+import {
+  mergeParticipantRecord,
+  mergeScannedParticipant,
+  type ParticipantUpdate,
+} from '../services/participantIndex';
 import { forbiddenParticipants } from '../services/eventAccess';
 import { clearHeadshotCache, prefetchHeadshots } from '../services/headshotCache';
 import { activeParticipants } from '../services/participantStatus';
@@ -37,7 +42,7 @@ type AppAction =
   | { type: 'SET_EVENTS'; payload: Event[] }
   | { type: 'SET_CURRENT_EVENT'; payload: Event | null }
   | { type: 'SET_PARTICIPANTS'; payload: Participant[] }
-  | { type: 'UPDATE_PARTICIPANT'; payload: ParticipantUpdate }
+  | { type: 'UPDATE_PARTICIPANT'; payload: Participant }
   | { type: 'SET_SYNC_STATUS'; payload: SyncStatus };
 
 const initialState: AppState = {
@@ -110,14 +115,14 @@ function appReducer(state: AppState, action: AppAction): AppState {
       )) {
         return {
           ...state,
-          participants: [...state.participants, mergeParticipant(undefined, action.payload)],
+          participants: [...state.participants, mergeParticipantRecord(undefined, action.payload)],
         };
       }
       return {
         ...state,
         participants: state.participants.map(p =>
           p.participant_event_id === action.payload.participant_event_id
-            ? mergeParticipant(p, action.payload)
+            ? mergeParticipantRecord(p, action.payload)
             : p
         ),
       };
@@ -144,7 +149,8 @@ interface AppContextValue {
   selectEvent: (event: Event) => Promise<void>;
   setEvents: (events: Event[]) => void;
   refreshParticipants: () => Promise<void>;
-  updateParticipant: (participant: ParticipantUpdate) => void;
+  // Takes the whole record: a role-gated flag it lacks is dropped.
+  updateParticipant: (participant: Participant) => void;
   confirmParticipant: (eventId: string, participant: ParticipantUpdate) => Promise<Participant>;
   syncNow: () => Promise<void>;
   startLiveActivity: () => Promise<void>;
@@ -158,6 +164,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const currentEventIdRef = useRef<string | null>(null);
   const eventSelectionGenerationRef = useRef(0);
   currentEventIdRef.current = state.currentEvent?.id ?? null;
+
+  // `expired`: Attend ended the session, rather than the person signing out.
+  const endSession = useCallback(async ({ expired }: { expired: boolean }): Promise<void> => {
+    eventSelectionGenerationRef.current += 1;
+    dispatch({ type: 'CLEAR_AUTH' });
+    const token = expired ? null : await authService.getToken().catch(() => null);
+    if (token) {
+      // Not waited for: the device is cleared straight away, whatever the
+      // connection is like.
+      void notificationService.signOut(token);
+    } else {
+      notificationService.stopRegistering();
+    }
+    const results = await Promise.allSettled([
+      authService.logout(),
+      syncService.clear({ keepPendingScans: expired }),
+      clearHeadshotCache(),
+    ]);
+    results.forEach(result => {
+      if (result.status === 'rejected') {
+        console.warn('[Logout] Cleanup failed:', result.reason);
+      }
+    });
+  }, []);
+
+  // A session can end while the app is open. Any refused request leads back
+  // to sign-in; scans still waiting to be sent stay for when they return.
+  // Declared before the session is restored, so it hears that check too.
+  useEffect(
+    () => api.onSessionExpired(() => void endSession({ expired: true })),
+    [endSession]
+  );
 
   useEffect(() => {
     let appStateSub: { remove: () => void } | null = null;
@@ -273,20 +311,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return false;
   }, []);
 
-  const logout = useCallback(async (): Promise<void> => {
-    eventSelectionGenerationRef.current += 1;
-    dispatch({ type: 'CLEAR_AUTH' });
-    const results = await Promise.allSettled([
-      authService.logout(),
-      syncService.clear(),
-      clearHeadshotCache(),
-    ]);
-    results.forEach(result => {
-      if (result.status === 'rejected') {
-        console.warn('[Logout] Cleanup failed:', result.reason);
-      }
-    });
-  }, []);
+  const logout = useCallback((): Promise<void> => endSession({ expired: false }), [endSession]);
 
   const selectEvent = useCallback(async (event: Event): Promise<void> => {
     const generation = ++eventSelectionGenerationRef.current;
@@ -336,7 +361,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [state.currentEvent]);
 
-  const updateParticipant = useCallback((participant: ParticipantUpdate): void => {
+  const updateParticipant = useCallback((participant: Participant): void => {
     dispatch({ type: 'UPDATE_PARTICIPANT', payload: participant });
   }, []);
 
@@ -348,7 +373,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const current = state.participants.find(
         item => item.participant_event_id === participant.participant_event_id
       );
-      const immediate = mergeParticipant(current, participant);
+      const immediate = mergeScannedParticipant(current, participant);
       dispatch({ type: 'UPDATE_PARTICIPANT', payload: immediate });
     }
 

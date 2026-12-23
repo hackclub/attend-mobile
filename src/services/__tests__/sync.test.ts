@@ -103,6 +103,7 @@ describe('syncService.refreshParticipants', () => {
   });
 
   it('merges a delta without discarding rich cached fields', async () => {
+    await asyncStorage.set(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(EVENT_ID), Date.now());
     await asyncStorage.set(STORAGE_KEYS.PARTICIPANTS(EVENT_ID), [
       participant({ headshot_url: 'https://images.example/headshot', allergies: 'peanuts' }),
     ]);
@@ -123,6 +124,74 @@ describe('syncService.refreshParticipants', () => {
       allergies: 'peanuts',
       headshot_url: 'https://images.example/headshot',
     });
+  });
+
+  describe('a roster cached before the role stopped being sent the flags', () => {
+    const cursor = '2026-08-24T09:40:00Z';
+    const cached = [
+      participant({ high_support_flag: true, can_leave_unaccompanied: true }),
+      participant({ participant_event_id: 'registration-2', high_support_flag: true }),
+    ];
+    const withoutFlags = cached.map(
+      ({ high_support_flag, can_leave_unaccompanied, ...rest }) => rest
+    );
+
+    beforeEach(async () => {
+      await asyncStorage.set(STORAGE_KEYS.PARTICIPANTS(EVENT_ID), cached);
+      await asyncStorage.set(STORAGE_KEYS.PARTICIPANT_SYNC_CURSOR(EVENT_ID), cursor);
+    });
+
+    it('is fetched whole once, dropping the flags, then goes back to deltas', async () => {
+      mockGetParticipants.mockResolvedValueOnce({ participants: withoutFlags, synced_at: cursor });
+
+      expect(await syncService.refreshParticipants(EVENT_ID)).toEqual(withoutFlags);
+      expect(mockGetParticipants).toHaveBeenLastCalledWith(EVENT_ID, undefined);
+      expect(await syncService.getCachedParticipants(EVENT_ID)).toEqual(withoutFlags);
+
+      mockGetParticipants.mockResolvedValueOnce({ participants: [], synced_at: cursor });
+      await syncService.refreshParticipants(EVENT_ID);
+      expect(mockGetParticipants).toHaveBeenLastCalledWith(EVENT_ID, cursor);
+    });
+
+    it('is fetched whole again after a day', async () => {
+      const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+      await asyncStorage.set(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(EVENT_ID), dayAgo);
+      mockGetParticipants.mockResolvedValueOnce({ participants: withoutFlags, synced_at: cursor });
+
+      await syncService.refreshParticipants(EVENT_ID);
+
+      expect(mockGetParticipants).toHaveBeenLastCalledWith(EVENT_ID, undefined);
+    });
+
+    it('still gets what changed when the whole roster will not load', async () => {
+      mockGetParticipants
+        .mockRejectedValueOnce(new TypeError('Network request failed'))
+        .mockResolvedValueOnce({ participants: [withoutFlags[0]], synced_at: cursor });
+
+      expect(await syncService.refreshParticipants(EVENT_ID)).toEqual(withoutFlags);
+      expect(mockGetParticipants).toHaveBeenLastCalledWith(EVENT_ID, cursor);
+      expect(await asyncStorage.get(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(EVENT_ID))).toBeNull();
+    });
+
+    it('is not given a flag back by a scan', async () => {
+      await asyncStorage.set(STORAGE_KEYS.PARTICIPANTS(EVENT_ID), withoutFlags);
+
+      const merged = await syncService.cacheConfirmedParticipant(EVENT_ID, cached[0]);
+
+      expect(merged).not.toHaveProperty('high_support_flag');
+    });
+  });
+
+  it('clears everything but unsent scans when asked to keep them', async () => {
+    await asyncStorage.set(STORAGE_KEYS.PARTICIPANTS(EVENT_ID), [participant()]);
+    await asyncStorage.set(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(EVENT_ID), Date.now());
+    await asyncStorage.set(STORAGE_KEYS.PENDING_SCANS, [{ clientScanId: 'waiting' }]);
+
+    await syncService.clear({ keepPendingScans: true });
+    expect(await AsyncStorage.getAllKeys()).toEqual([STORAGE_KEYS.PENDING_SCANS]);
+
+    await syncService.clear();
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
   });
 
   it('persists a confirmed participant with a field-preserving merge', async () => {

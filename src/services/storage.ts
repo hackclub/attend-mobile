@@ -175,9 +175,14 @@ export const STORAGE_KEYS = {
   // stored and re-sent verbatim, never parsed into a Date.
   SCAN_SYNC_CURSOR: (eventId: string) => `scan_sync_cursor_${eventId}`,
   PARTICIPANT_SYNC_CURSOR: (eventId: string) => `participant_sync_cursor_${eventId}`,
+  // When the whole roster, not just what changed, was last fetched.
+  PARTICIPANT_FULL_SYNC: (eventId: string) => `participant_full_sync_${eventId}`,
   SCAN_CONTEXTS: (eventId: string) => `scan_contexts_${eventId}`,
   CHECKIN_CODES: (eventId: string) => `checkin_codes_${eventId}`,
   POWER_MODE_ENABLED: 'scanner_power_mode_enabled',
+  // This device's push token, once it's been sent to Attend. Kept so signing
+  // out can hand it back without asking Expo for it.
+  PUSH_TOKEN: 'registered_push_token',
   PENDING_SCANS: 'pending_scans',
   LAST_SYNC: 'last_sync',
   EVENTS: 'cached_events',

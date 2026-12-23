@@ -13,18 +13,66 @@ export function mergeParticipant(
   return { ...(current ?? {}), ...definedIncoming } as Participant;
 }
 
+// Left out of a participant record, rather than sent as false, for roles that
+// don't see safeguarding records.
+const ROLE_GATED_FLAGS = ['high_support_flag', 'can_leave_unaccompanied'] as const;
+
+function withoutFlags(
+  participant: Participant,
+  isDropped: (flag: (typeof ROLE_GATED_FLAGS)[number]) => boolean
+): Participant {
+  const dropped = ROLE_GATED_FLAGS.filter(flag => flag in participant && isDropped(flag));
+  if (dropped.length === 0) return participant;
+  const next = { ...participant };
+  for (const flag of dropped) delete next[flag];
+  return next;
+}
+
+/**
+ * Merges a full record from the participants API. Unlike a partial update, a
+ * gated flag missing from it means this role isn't sent it, so a cached value
+ * must not outlive it.
+ */
+export function mergeParticipantRecord(
+  current: Participant | undefined,
+  incoming: ParticipantUpdate
+): Participant {
+  return withoutFlags(
+    mergeParticipant(current, incoming),
+    flag => incoming[flag] === undefined
+  );
+}
+
+/**
+ * Merges a scan response into the roster. Scans carry the gated flags for
+ * everyone who can scan, so they may update a flag the roster already holds
+ * but not add one to a record that came without it.
+ */
+export function mergeScannedParticipant(
+  current: Participant | undefined,
+  incoming: ParticipantUpdate
+): Participant {
+  const merged = mergeParticipant(current, incoming);
+  if (!current) return merged;
+  return withoutFlags(merged, flag => current[flag] === undefined);
+}
+
 export function mergeParticipants(
   current: Participant[],
   incoming: Participant[]
 ): Participant[] {
+  // Access is per event, so a page that never mentions a flag settles it for
+  // everyone cached, including people the page doesn't list.
+  const unsent = (flag: (typeof ROLE_GATED_FLAGS)[number]) =>
+    incoming.length > 0 && incoming.every(item => item[flag] === undefined);
   const byRegistration = new Map(
-    current.map(item => [item.participant_event_id, item])
+    current.map(item => [item.participant_event_id, withoutFlags(item, unsent)])
   );
 
   for (const item of incoming) {
     byRegistration.set(
       item.participant_event_id,
-      mergeParticipant(byRegistration.get(item.participant_event_id), item)
+      mergeParticipantRecord(byRegistration.get(item.participant_event_id), item)
     );
   }
 

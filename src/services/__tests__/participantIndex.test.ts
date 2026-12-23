@@ -1,5 +1,11 @@
 import type { Participant } from '../../types';
-import { ParticipantIndex, mergeParticipant, mergeParticipants } from '../participantIndex';
+import {
+  ParticipantIndex,
+  mergeParticipant,
+  mergeParticipantRecord,
+  mergeParticipants,
+  mergeScannedParticipant,
+} from '../participantIndex';
 
 function participant(overrides: Partial<Participant> = {}): Participant {
   return {
@@ -50,6 +56,60 @@ describe('mergeParticipants', () => {
 
     expect(merged).toHaveLength(2);
     expect(merged.find(item => item.participant_event_id === 'registration-1')?.display_name).toBe('New Name');
+  });
+});
+
+// A record as it arrives for a role that isn't sent the safeguarding flags.
+function withoutFlags(overrides: Partial<Participant> = {}): Participant {
+  const { high_support_flag, can_leave_unaccompanied, ...rest } = participant(overrides);
+  return rest;
+}
+
+describe('role-gated flags', () => {
+  const flagged = participant({ high_support_flag: true, can_leave_unaccompanied: true });
+
+  it('drops cached flags a full record no longer carries, and keeps the rest', () => {
+    const merged = mergeParticipantRecord(
+      { ...flagged, allergies: 'peanuts' },
+      withoutFlags({ display_name: 'New Name' })
+    );
+
+    expect(merged).not.toHaveProperty('high_support_flag');
+    expect(merged).not.toHaveProperty('can_leave_unaccompanied');
+    expect(merged).toMatchObject({ display_name: 'New Name', allergies: 'peanuts' });
+  });
+
+  it('takes the flags a full record does carry, including false', () => {
+    expect(mergeParticipantRecord(flagged, participant())).toMatchObject({
+      high_support_flag: false,
+      can_leave_unaccompanied: false,
+    });
+  });
+
+  it('drops them for people a page does not list, once a page leaves them out', () => {
+    const merged = mergeParticipants(
+      [flagged, { ...flagged, participant_event_id: 'registration-2' }],
+      [withoutFlags()]
+    );
+
+    expect(merged).toHaveLength(2);
+    merged.forEach(item => {
+      expect(item).not.toHaveProperty('high_support_flag');
+      expect(item).not.toHaveProperty('can_leave_unaccompanied');
+    });
+  });
+
+  it('leaves the cache alone when a page is empty or still carries them', () => {
+    const other = { ...flagged, participant_event_id: 'registration-2' };
+
+    expect(mergeParticipants([flagged], [])).toEqual([flagged]);
+    expect(mergeParticipants([other], [participant()])[0]).toEqual(other);
+  });
+
+  it('lets a scan update a flag the roster holds but not add one it lacks', () => {
+    expect(mergeScannedParticipant(participant(), flagged).high_support_flag).toBe(true);
+    expect(mergeScannedParticipant(withoutFlags(), flagged)).not.toHaveProperty('high_support_flag');
+    expect(mergeScannedParticipant(undefined, flagged).high_support_flag).toBe(true);
   });
 });
 

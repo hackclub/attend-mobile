@@ -312,8 +312,9 @@ export interface Participant {
   // Safeguarding
   // Only sent to roles that see sensitive data; absent isn't "not granted".
   freedom_waiver_granted?: boolean;
-  high_support_flag: boolean;
-  can_leave_unaccompanied: boolean;
+  // Only sent to roles that see safeguarding records; absent isn't "No".
+  high_support_flag?: boolean;
+  can_leave_unaccompanied?: boolean;
   
   // Waiver
   waiver_signed: boolean;

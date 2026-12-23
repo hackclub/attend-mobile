@@ -464,36 +464,42 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
         <AccessibilitySection a={currentParticipant.accessibility} />
       )}
 
-      <Section title="Safeguarding">
-        {/* Only sent to roles that see sensitive data; absent isn't "unsigned". */}
-        {currentParticipant.freedom_waiver_granted !== undefined && (
-          <View style={styles.safeguardingRow}>
-            <Text style={styles.safeguardingLabel}>Freedom Waiver</Text>
-            <StatusBadge status={currentParticipant.freedom_waiver_granted ? 'signed' : 'unsigned'} />
-          </View>
-        )}
-        <View style={styles.safeguardingRow}>
-          <Text style={styles.safeguardingLabel}>High Support Needs</Text>
-          <Text style={styles.safeguardingValue}>
-            {currentParticipant.high_support_flag ? 'Yes' : 'No'}
-          </Text>
-        </View>
-        <View style={styles.safeguardingRow}>
-          <Text style={styles.safeguardingLabel}>Can Leave Unaccompanied</Text>
-          <Text style={styles.safeguardingValue}>
-            {currentParticipant.can_leave_unaccompanied ? 'Yes' : 'No'}
-          </Text>
-        </View>
-        {currentParticipant.safeguarding_detail?.high_support_notes && (
-          <InfoRow label="High Support Notes" value={currentParticipant.safeguarding_detail.high_support_notes} highlight />
-        )}
-        {currentParticipant.safeguarding_detail?.authorized_pickup_adults && (
-          <InfoRow label="Authorized for Pickup" value={currentParticipant.safeguarding_detail.authorized_pickup_adults} />
-        )}
-        {currentParticipant.safeguarding_detail?.other_instructions && (
-          <InfoRow label="Other Instructions" value={currentParticipant.safeguarding_detail.other_instructions} />
-        )}
-      </Section>
+      {hasSafeguardingInfo(currentParticipant) && (
+        <Section title="Safeguarding">
+          {/* Each is only sent to some roles; absent isn't "unsigned" or "No". */}
+          {currentParticipant.freedom_waiver_granted !== undefined && (
+            <View style={styles.safeguardingRow}>
+              <Text style={styles.safeguardingLabel}>Freedom Waiver</Text>
+              <StatusBadge status={currentParticipant.freedom_waiver_granted ? 'signed' : 'unsigned'} />
+            </View>
+          )}
+          {currentParticipant.high_support_flag !== undefined && (
+            <View style={styles.safeguardingRow}>
+              <Text style={styles.safeguardingLabel}>High Support Needs</Text>
+              <Text style={styles.safeguardingValue}>
+                {currentParticipant.high_support_flag ? 'Yes' : 'No'}
+              </Text>
+            </View>
+          )}
+          {currentParticipant.can_leave_unaccompanied !== undefined && (
+            <View style={styles.safeguardingRow}>
+              <Text style={styles.safeguardingLabel}>Can Leave Unaccompanied</Text>
+              <Text style={styles.safeguardingValue}>
+                {currentParticipant.can_leave_unaccompanied ? 'Yes' : 'No'}
+              </Text>
+            </View>
+          )}
+          {currentParticipant.safeguarding_detail?.high_support_notes && (
+            <InfoRow label="High Support Notes" value={currentParticipant.safeguarding_detail.high_support_notes} highlight />
+          )}
+          {currentParticipant.safeguarding_detail?.authorized_pickup_adults && (
+            <InfoRow label="Authorized for Pickup" value={currentParticipant.safeguarding_detail.authorized_pickup_adults} />
+          )}
+          {currentParticipant.safeguarding_detail?.other_instructions && (
+            <InfoRow label="Other Instructions" value={currentParticipant.safeguarding_detail.other_instructions} />
+          )}
+        </Section>
+      )}
 
       <Section title="Waiver Status">
         <View style={styles.safeguardingRow}>
@@ -936,6 +942,15 @@ function PermChip({ label, granted }: { label: string; granted: boolean }) {
       <Text style={[styles.permChipText, { color: granted ? colors.green : colors.red }]}>{label}</Text>
     </View>
   );
+}
+
+function hasSafeguardingInfo(p: Participant): boolean {
+  return p.freedom_waiver_granted !== undefined
+    || p.high_support_flag !== undefined
+    || p.can_leave_unaccompanied !== undefined
+    || !!p.safeguarding_detail?.high_support_notes
+    || !!p.safeguarding_detail?.authorized_pickup_adults
+    || !!p.safeguarding_detail?.other_instructions;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

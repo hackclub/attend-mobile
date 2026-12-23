@@ -1,14 +1,19 @@
 import NetInfo from '@react-native-community/netinfo';
 import { asyncStorage, STORAGE_KEYS } from './storage';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { forbiddenParticipants } from './eventAccess';
 import { offlineScans } from './offlineScans';
-import { mergeParticipant, mergeParticipants, type ParticipantUpdate } from './participantIndex';
+import { mergeParticipants, mergeScannedParticipant, type ParticipantUpdate } from './participantIndex';
 import type { Event, Participant, RemoteScan, ScanContext } from '../types';
 
 // Upper bound on pages per sync pass; at 500 scans/page this covers 50k
 // scans while still terminating if the server misbehaves.
 const MAX_SCAN_SYNC_PAGES = 100;
+
+// Incremental syncs only bring people whose registration changed, so a change
+// of role would leave everyone else's cached record as it was. Fetching the
+// whole roster this often bounds that.
+const FULL_ROSTER_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export interface SyncStatus {
   isOnline: boolean;
@@ -124,7 +129,7 @@ class SyncService {
       const current = cached.find(
         participant => participant.participant_event_id === incoming.participant_event_id
       );
-      const merged = mergeParticipant(current, incoming);
+      const merged = mergeScannedParticipant(current, incoming);
       const participants = current
         ? cached.map(participant =>
             participant.participant_event_id === merged.participant_event_id ? merged : participant
@@ -140,7 +145,8 @@ class SyncService {
     eventId: string,
     incoming: Participant[],
     syncedAt: string,
-    generation: number
+    generation: number,
+    isFullRoster: boolean
   ): Promise<Participant[]> {
     return this.enqueueParticipantCache(eventId, async () => {
       if (generation !== this.cacheGeneration) {
@@ -155,8 +161,18 @@ class SyncService {
           syncedAt
         );
       }
+      if (isFullRoster) {
+        await asyncStorage.set(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(eventId), Date.now());
+      }
       return participants;
     });
+  }
+
+  private async fullRosterSyncDue(eventId: string): Promise<boolean> {
+    const last = await asyncStorage.get<number>(STORAGE_KEYS.PARTICIPANT_FULL_SYNC(eventId));
+    if (last === null) return true;
+    const age = Date.now() - last;
+    return age < 0 || age >= FULL_ROSTER_SYNC_INTERVAL_MS;
   }
 
   private async getLatestCachedParticipants(
@@ -312,19 +328,36 @@ class SyncService {
 
     try {
       const cursor = await asyncStorage.get<string>(STORAGE_KEYS.PARTICIPANT_SYNC_CURSOR(eventId));
-      const response = await api.getParticipants(eventId, cursor ?? undefined);
+      let since = await this.fullRosterSyncDue(eventId) ? undefined : cursor ?? undefined;
+      let response;
+      try {
+        response = await api.getParticipants(eventId, since);
+      } catch (error) {
+        // A whole roster may be too much for a weak connection; still bring
+        // in what changed, and try the full one again next time.
+        const refused = error instanceof ApiError && (error.isForbidden || error.isUnauthorized);
+        if (since || !cursor || refused) throw error;
+        since = cursor;
+        response = await api.getParticipants(eventId, since);
+      }
       return this.mergeParticipantPage(
         eventId,
         response.participants,
         response.synced_at,
-        generation
+        generation,
+        since === undefined
       );
     } catch {
       return this.getLatestCachedParticipants(eventId, generation);
     }
   }
 
-  async clear(): Promise<void> {
+  /**
+   * @param options.keepPendingScans Leave scans that haven't been sent yet on
+   *   the device. For a session that ended by itself: they're stored against
+   *   the person who made them, and go out once they sign in again.
+   */
+  async clear(options: { keepPendingScans?: boolean } = {}): Promise<void> {
     this.cacheGeneration += 1;
     forbiddenParticipants.reset();
     await Promise.allSettled(this.participantCacheQueues.values());
@@ -337,9 +370,10 @@ class SyncService {
           key.startsWith('scans_') ||
           key.startsWith('scan_sync_cursor_') ||
           key.startsWith('participant_sync_cursor_') ||
+          key.startsWith('participant_full_sync_') ||
           key.startsWith('scan_contexts_') ||
           key.startsWith('checkin_codes_') ||
-          key === STORAGE_KEYS.PENDING_SCANS ||
+          (key === STORAGE_KEYS.PENDING_SCANS && !options.keepPendingScans) ||
           key === STORAGE_KEYS.LAST_SYNC ||
           key === STORAGE_KEYS.EVENTS ||
           key === STORAGE_KEYS.CURRENT_EVENT
@@ -350,7 +384,7 @@ class SyncService {
     });
     this.cacheWriteQueue = clearOperation.catch(() => undefined);
     await clearOperation;
-    await offlineScans.clear();
+    if (!options.keepPendingScans) await offlineScans.clear();
     await this.notifyListeners();
   }
 }

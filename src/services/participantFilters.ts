@@ -48,6 +48,8 @@ export interface FieldDef {
   key: string;
   label: string;
   type: FilterFieldType;
+  // Not every role is sent this, so it can be missing from the whole roster
+  roleGated?: boolean;
   getValue: (p: Participant) => boolean | string | null | undefined;
   // Static options, or derive from context (scan contexts, values seen in data)
   getOptions?: (ctx: FilterContext) => FieldOption[];
@@ -179,6 +181,7 @@ export const FILTER_FIELDS: FieldDef[] = [
     key: 'high_support',
     label: 'High Support',
     type: 'boolean',
+    roleGated: true,
     getValue: p => p.high_support_flag,
   },
   {
@@ -197,6 +200,7 @@ export const FILTER_FIELDS: FieldDef[] = [
     key: 'can_leave_unaccompanied',
     label: 'Can Leave Unaccompanied',
     type: 'boolean',
+    roleGated: true,
     getValue: p => p.can_leave_unaccompanied,
   },
   {
@@ -254,6 +258,12 @@ export function getField(key: string): FieldDef | undefined {
   return FILTER_FIELDS.find(f => f.key === key);
 }
 
+// Whether the roster says anything about this field for the signed-in role.
+export function fieldIsAvailable(field: FieldDef, ctx: FilterContext): boolean {
+  if (!field.roleGated || ctx.participants.length === 0) return true;
+  return ctx.participants.some(p => field.getValue(p) != null);
+}
+
 export const OPERATORS_BY_TYPE: Record<FilterFieldType, FilterOperator[]> = {
   boolean: ['is_true', 'is_false'],
   select: ['is', 'is_not', 'is_empty', 'is_not_empty'],
@@ -289,6 +299,8 @@ function evaluateRule(p: Participant, rule: FilterRule, ctx: FilterContext): boo
   const raw = field.getValue(p);
 
   if (field.type === 'boolean') {
+    // Not known is neither yes nor no
+    if (raw == null) return false;
     return rule.operator === 'is_false' ? !raw : !!raw;
   }
 

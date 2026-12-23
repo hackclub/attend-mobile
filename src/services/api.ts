@@ -38,6 +38,7 @@ import type {
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL || (__DEV__ ? 'http://192.168.0.218:3000' : 'https://attend.hackclub.com');
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const SCAN_REQUEST_TIMEOUT_MS = 8_000;
+const SIGN_OUT_REQUEST_TIMEOUT_MS = 4_000;
 // Bump when the scanner learns to read a new kind of code (see getHeaders).
 // 2: signed check-in tickets.
 export const SCANNER_VERSION = '2';
@@ -61,9 +62,30 @@ export function normalizeTravelCalendarEntry(entry: TravelCalendarEntry): Travel
 
 class ApiClient {
   private baseUrl: string;
+  private sessionExpiredListeners = new Set<() => void>();
+  // The last session reported as over, so a burst of refused requests
+  // signs the person out once.
+  private expiredAuthorization: string | null = null;
 
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl;
+  }
+
+  /** Told when Attend no longer accepts the signed-in person's session. */
+  onSessionExpired(listener: () => void): () => void {
+    this.sessionExpiredListeners.add(listener);
+    return () => this.sessionExpiredListeners.delete(listener);
+  }
+
+  private async reportExpiredSession(authorization: string | undefined): Promise<void> {
+    // Signing in sends no session, so a refusal there doesn't end one.
+    if (!authorization || authorization === this.expiredAuthorization) return;
+    // A late answer to a request from an earlier session says nothing about
+    // the current one.
+    const current = await secureStorage.getToken();
+    if (authorization !== `Bearer ${current}` || authorization === this.expiredAuthorization) return;
+    this.expiredAuthorization = authorization;
+    this.sessionExpiredListeners.forEach(listener => listener());
   }
 
   private async getHeaders(): Promise<HeadersInit> {
@@ -85,10 +107,16 @@ class ApiClient {
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},
-    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    // Makes the request for this session rather than the stored one. It's
+    // already being signed out of, so a 401 isn't reported as it ending.
+    endingSession?: string
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers = await this.getHeaders();
+    if (endingSession) {
+      (headers as Record<string, string>)['Authorization'] = `Bearer ${endingSession}`;
+    }
     const controller = new AbortController();
     const externalSignal = options.signal;
     const abortFromExternalSignal = () => controller.abort();
@@ -129,6 +157,9 @@ class ApiClient {
     }
 
     if (!response.ok) {
+      if (response.status === 401 && !endingSession) {
+        await this.reportExpiredSession((headers as Record<string, string>)['Authorization']);
+      }
       const errorBody = await response.text();
       let message = `API Error: ${response.status}`;
       try {
@@ -391,11 +422,24 @@ class ApiClient {
     });
   }
 
-  async unregisterPushToken(token: string): Promise<void> {
-    await this.request(`/api/v1/push_tokens`, {
-      method: 'DELETE',
-      body: JSON.stringify({ token }),
-    });
+  // Both of these finish a sign-out, after the session has been cleared from
+  // the device, so they're told which session to act for.
+  async unregisterPushToken(token: string, sessionToken: string): Promise<void> {
+    await this.request(
+      `/api/v1/push_tokens/${encodeURIComponent(token)}`,
+      { method: 'DELETE' },
+      SIGN_OUT_REQUEST_TIMEOUT_MS,
+      sessionToken
+    );
+  }
+
+  async endSession(sessionToken: string): Promise<void> {
+    await this.request(
+      '/api/v1/session',
+      { method: 'DELETE' },
+      SIGN_OUT_REQUEST_TIMEOUT_MS,
+      sessionToken
+    );
   }
 
   async getParticipantNotes(eventId: string, participantEventId: string): Promise<ParticipantNote[]> {

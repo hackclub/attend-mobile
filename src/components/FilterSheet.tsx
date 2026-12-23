@@ -16,6 +16,7 @@ import {
   SORT_FIELDS,
   OPERATORS_BY_TYPE,
   OPERATOR_LABELS,
+  fieldIsAvailable,
   getField,
   getSortField,
   operatorNeedsValue,
@@ -98,7 +99,7 @@ export function FilterSheet({
   const pickerOptions = useMemo((): FieldOption[] => {
     if (!picker) return [];
     if (picker.kind === 'field') {
-      return FILTER_FIELDS.map(f => ({ value: f.key, label: f.label }));
+      return FILTER_FIELDS.filter(f => fieldIsAvailable(f, filterContext)).map(f => ({ value: f.key, label: f.label }));
     }
     if (picker.kind === 'sort-field') {
       return SORT_FIELDS.map(f => ({ value: f.key, label: f.label }));
