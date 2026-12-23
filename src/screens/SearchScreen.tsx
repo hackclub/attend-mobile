@@ -29,6 +29,7 @@ import { ScreenHeader, SearchField, useUiStyles } from '../components/ui';
 import {
   applyFilters,
   applySort,
+  fieldIsAvailable,
   getField,
   getSortField,
   ruleIsComplete,
@@ -135,6 +136,15 @@ export function SearchScreen() {
   );
 
   const activeRules = useMemo(() => rules.filter(ruleIsComplete), [rules]);
+
+  // A saved filter on a field this role isn't sent matches nobody,
+  // which mustn't read as "nobody has this".
+  const unavailableField = useMemo(
+    () => activeRules
+      .map(rule => getField(rule.field))
+      .find(field => field && !fieldIsAvailable(field, filterContext)),
+    [activeRules, filterContext],
+  );
 
   // Match the old behavior: filtering to checked-in sorts newest check-in first unless
   // the user picked an explicit sort
@@ -333,7 +343,9 @@ export function SearchScreen() {
               <>
                 <Text style={styles.emptyTitle}>No Participants</Text>
                 <Text style={styles.emptyText}>
-                  No participants match the current filters
+                  {unavailableField
+                    ? `Your role on this event doesn't include "${unavailableField.label}", so it can't be used to filter.`
+                    : 'No participants match the current filters'}
                 </Text>
               </>
             ) : (

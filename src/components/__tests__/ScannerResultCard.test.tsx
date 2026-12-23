@@ -158,6 +158,14 @@ describe('ScannerResultCard', () => {
     expect(onDetails).toHaveBeenCalledTimes(1);
   });
 
+  it('shows no support alert when the role is not sent the flag', async () => {
+    const tree = await renderCard(result('scanned', {
+      participant: participant({ high_support_flag: undefined, can_leave_unaccompanied: undefined }),
+    }));
+
+    expect(JSON.stringify(tree.toJSON())).not.toContain('High support');
+  });
+
   it('surfaces minimum safety alerts without hiding identity', async () => {
     const tree = await renderCard(result('scanned', {
       participant: participant({
