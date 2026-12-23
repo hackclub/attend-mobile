@@ -46,15 +46,17 @@ export function mergeParticipantRecord(
 /**
  * Merges a scan response into the roster. Scans carry the gated flags for
  * everyone who can scan, so they may update a flag the roster already holds
- * but not add one to a record that came without it.
+ * but not add one to a record that came without it, or to someone the roster
+ * doesn't list yet. The scan result itself still shows them.
  */
 export function mergeScannedParticipant(
   current: Participant | undefined,
   incoming: ParticipantUpdate
 ): Participant {
-  const merged = mergeParticipant(current, incoming);
-  if (!current) return merged;
-  return withoutFlags(merged, flag => current[flag] === undefined);
+  return withoutFlags(
+    mergeParticipant(current, incoming),
+    flag => current?.[flag] === undefined
+  );
 }
 
 export function mergeParticipants(
