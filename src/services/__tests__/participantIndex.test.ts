@@ -109,7 +109,7 @@ describe('role-gated flags', () => {
   it('lets a scan update a flag the roster holds but not add one it lacks', () => {
     expect(mergeScannedParticipant(participant(), flagged).high_support_flag).toBe(true);
     expect(mergeScannedParticipant(withoutFlags(), flagged)).not.toHaveProperty('high_support_flag');
-    expect(mergeScannedParticipant(undefined, flagged).high_support_flag).toBe(true);
+    expect(mergeScannedParticipant(undefined, flagged)).not.toHaveProperty('high_support_flag');
   });
 });
 
