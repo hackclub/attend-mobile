@@ -82,10 +82,18 @@ function isOnContextDay(context: ScanContext): boolean {
   return context.starts_at.slice(0, 10) === today;
 }
 
-function isInCurrentTimeWindow(context: ScanContext): boolean {
-  if (!context.starts_at || !context.ends_at) return false;
-  const now = Date.now();
-  return now >= Date.parse(context.starts_at) && now <= Date.parse(context.ends_at);
+export type ContextWindowStatus = 'open' | 'closed' | 'unscheduled';
+
+// Where now falls against a context's scanning window. Attend never enforces
+// the window, so this only labels and orders contexts; any of them can be
+// scanned into. A context with one bound set is open on that side of it.
+export function contextWindowStatus(context: ScanContext, now = Date.now()): ContextWindowStatus {
+  const startsAt = context.starts_at ? Date.parse(context.starts_at) : NaN;
+  const endsAt = context.ends_at ? Date.parse(context.ends_at) : NaN;
+  if (Number.isNaN(startsAt) && Number.isNaN(endsAt)) return 'unscheduled';
+  if (!Number.isNaN(startsAt) && now < startsAt) return 'closed';
+  if (!Number.isNaN(endsAt) && now > endsAt) return 'closed';
+  return 'open';
 }
 
 function startTime(context: ScanContext): number | null {
@@ -110,13 +118,21 @@ function bySchedule(contexts: ScanContext[]): ScanContext[] {
   });
 }
 
-// The contexts worth offering right now: the ones open at this moment, else
-// the ones scheduled for today, else all of them.
-export function scannableContexts(contexts: ScanContext[]): ScanContext[] {
-  const openNow = contexts.filter(isInCurrentTimeWindow);
-  if (openNow.length > 0) return bySchedule(openNow);
-  const today = contexts.filter(isOnContextDay);
-  return bySchedule(today.length > 0 ? today : contexts);
+// Every context, in the order worth offering them: the ones open at this
+// moment, then the rest of today's (unscheduled ones count as today's), then
+// those on other days. Nothing is left out — staff must always be able to
+// reach a context whose window has closed or not yet opened.
+export function orderScanContexts(contexts: ScanContext[]): ScanContext[] {
+  const now = Date.now();
+  const openNow: ScanContext[] = [];
+  const today: ScanContext[] = [];
+  const otherDays: ScanContext[] = [];
+  for (const context of contexts) {
+    if (contextWindowStatus(context, now) === 'open') openNow.push(context);
+    else if (isOnContextDay(context)) today.push(context);
+    else otherDays.push(context);
+  }
+  return [...bySchedule(openNow), ...bySchedule(today), ...bySchedule(otherDays)];
 }
 
 export class SameCodeGate {
