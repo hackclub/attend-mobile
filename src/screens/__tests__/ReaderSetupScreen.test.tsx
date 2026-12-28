@@ -132,6 +132,14 @@ describe('ReaderSetupScreen', () => {
     expect(shown).not.toContain('Hold this code up');
   });
 
+  it('sends a reader that shows a pairing code to pairing instead', async () => {
+    const tree = await renderScreen();
+
+    await press(tree, 'Pair a reader');
+
+    expect(navigation.navigate).toHaveBeenCalledWith('ReaderPair');
+  });
+
   it('starts on the scan point that checks people in', async () => {
     const tree = await renderScreen();
     expect(tree.root.findByProps({ accessibilityLabel: 'Scan point: Doors' })).toBeTruthy();

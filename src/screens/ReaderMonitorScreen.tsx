@@ -20,6 +20,7 @@ import { useBiometric } from '../hooks/useBiometric';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useEventScanContexts } from '../hooks/useEventScanContexts';
 import { useReaderFeed } from '../hooks/useReaderFeed';
+import { useReaders } from '../hooks/useReaders';
 import { useReaderParticipants } from '../hooks/useReaderParticipants';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { Button, EmptyState, Notice } from '../components/forms';
@@ -52,6 +53,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ReaderMonitor'>;
 const KEEP_AWAKE_TAG = 'attend-reader-monitor';
 // The newest scan gets the card; this many before it are listed under it.
 const HISTORY_LIMIT = 30;
+const PAIRED_READERS_INTERVAL_MS = 60_000;
 
 /**
  * Who just scanned at a check-in reader, for staff standing beside it.
@@ -178,9 +180,16 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
 
   // --- The feed -----------------------------------------------------------
   const { scans, status, retry } = useReaderFeed({ eventId, scanContextId, active });
-  const readers = useMemo(() => listReaders(scans, names, view.reader), [scans, names, view.reader]);
+  // The readers paired in Attend, so one that hasn't scanned anyone yet can
+  // be followed, under the name Attend has for it now. They change rarely,
+  // and a failure only means the picker lists the readers that have scanned.
+  const { readers: paired } = useReaders({ eventId, active, intervalMs: PAIRED_READERS_INTERVAL_MS });
+  const readers = useMemo(
+    () => listReaders(scans, names, view.reader, paired ?? []),
+    [scans, names, view.reader, paired]
+  );
   const readerLabels = useMemo(
-    () => new Map(readers.map(reader => [reader.slug, reader.label])),
+    () => new Map(readers.map(reader => [reader.key, reader.label])),
     [readers]
   );
   const visible = useMemo(
@@ -248,12 +257,12 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
     navigation.setOptions({
       headerRight: () => (
         <TouchableOpacity
-          onPress={() => navigation.navigate('ReaderSetup')}
+          onPress={() => navigation.navigate('Readers')}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel="Reader setup"
+          accessibilityLabel="Readers"
         >
-          <Ionicons name="qr-code-outline" size={26} color={colors.text.accent} />
+          <Ionicons name="hardware-chip-outline" size={26} color={colors.text.accent} />
         </TouchableOpacity>
       ),
     });
@@ -314,10 +323,10 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
           />
           {readers.map(reader => (
             <FilterChip
-              key={reader.slug}
+              key={reader.key}
               label={reader.label}
-              active={view.reader === reader.slug}
-              onPress={() => choose({ reader: reader.slug, scanContextId })}
+              active={view.reader === reader.key}
+              onPress={() => choose({ reader: reader.key, scanContextId })}
             />
           ))}
         </ScrollView>
@@ -376,7 +385,7 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
         message={emptyMessage(health, followedReader, scanContextName)}
         action={
           health === 'live'
-            ? <Button title="Set up a reader" icon="qr-code-outline" onPress={() => navigation.navigate('ReaderSetup')} />
+            ? <Button title="Set up a reader" icon="hardware-chip-outline" onPress={() => navigation.navigate('Readers')} />
             : undefined
         }
       />

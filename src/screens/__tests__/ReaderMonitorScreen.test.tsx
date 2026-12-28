@@ -104,6 +104,12 @@ jest.mock('../../hooks/useReaderParticipants', () => ({
   useReaderParticipants: (options: unknown) => mockUseReaderParticipants(options),
 }));
 
+const mockPaired: { readers: { id: string; name: string }[] | null } = { readers: null };
+const mockUseReaders = jest.fn((_options: unknown) => ({ readers: mockPaired.readers }));
+jest.mock('../../hooks/useReaders', () => ({
+  useReaders: (options: unknown) => mockUseReaders(options),
+}));
+
 jest.mock('../../services/readerStore', () => ({
   getReaderMonitorView: jest.fn(),
   getReaderNames: jest.fn(),
@@ -223,6 +229,7 @@ beforeEach(() => {
   mockFeed.scans = [];
   mockFeed.status = { lastSuccessAt: null, consecutiveFailures: 0, forbidden: false, isConnected: true };
   for (const key of Object.keys(mockPeople)) delete mockPeople[key];
+  mockPaired.readers = null;
   jest.mocked(getReaderMonitorView).mockResolvedValue(null);
   jest.mocked(getReaderNames).mockResolvedValue({});
   jest.mocked(setReaderMonitorView).mockResolvedValue(undefined);
@@ -440,6 +447,55 @@ describe('the scans', () => {
 
     expect(shown).toEqual(expect.arrayContaining(['Front Door', 'door-2', 'Loading Bay']));
     expect(shown).not.toContain('door-1');
+  });
+
+  it('calls a reader paired in Attend by the name Attend has for it', async () => {
+    busyDoors();
+    mockFeed.scans = [
+      { ...scan('s4', 'reg-alex', 'id:r-1', 40), readerName: 'Door 1' },
+      ...mockFeed.scans,
+    ];
+    mockPaired.readers = [{ id: 'r-1', name: 'Front door' }, { id: 'r-2', name: 'Lunch line' }];
+
+    const tree = await renderScreen();
+    const shown = texts(tree);
+
+    // Attend's current name, not the one on the scan, and never the id.
+    expect(shown).toEqual(expect.arrayContaining(['Front door', 'Lunch line', 'door-1', 'door-2']));
+    expect(shown.join(' ')).not.toContain('id:r-1');
+    expect(shown).not.toContain('Door 1');
+
+    // A paired reader that hasn't scanned anyone can still be followed.
+    await press(tree, 'Lunch line');
+
+    expect(setReaderMonitorView).toHaveBeenCalledWith('evt-1', { reader: 'id:r-2', scanContextId: null });
+    expect(texts(tree).join(' ')).toContain('None of the latest scans came from Lunch line.');
+  });
+
+  it('still names a paired reader from its scans when Attend won’t list readers', async () => {
+    mockFeed.status = live();
+    mockPeople['reg-alex'] = person('reg-alex', 'Alex Rivera');
+    mockFeed.scans = [{ ...scan('s4', 'reg-alex', 'id:r-1', 40), readerName: 'Door 1' }];
+    mockPaired.readers = null;
+
+    const shown = texts(await renderScreen());
+
+    expect(shown).toContain('Door 1');
+    expect(shown.join(' ')).not.toContain('id:r-1');
+  });
+
+  it('asks which readers are paired only while the monitor is unlocked and on show', async () => {
+    let unlock!: (success: boolean) => void;
+    mockAuthenticate.mockReturnValue(new Promise<boolean>(resolve => { unlock = resolve; }));
+
+    await renderScreen();
+
+    expect(mockUseReaders.mock.calls.every(([options]) => (options as { active: boolean }).active === false))
+      .toBe(true);
+
+    await act(async () => unlock(true));
+
+    expect(mockUseReaders.mock.calls.at(-1)?.[0]).toMatchObject({ eventId: 'evt-1', active: true });
   });
 
   it('says so when the reader being followed has no recent scans', async () => {

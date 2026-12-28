@@ -204,8 +204,8 @@ export function ReaderSetupScreen({ navigation }: Props) {
                 : `This code has no setup key. It works while the reader has no event yet, or in the first ${READER_SETUP_WINDOW_MINUTES} minutes after the reader starts. A reader with a setup key in its config answers “Setup is locked”.`}
             </Step>
             <Step icon="phone-portrait-outline">
-              A reader showing a pairing code is managed in Attend and answers “Managed in Attend”. Scan the code on
-              its screen with your phone’s camera instead.
+              A reader showing a pairing code is managed in Attend and answers “Managed in Attend”. Pair it from
+              Readers instead.
             </Step>
             {shown.name ? (
               <Step icon="pulse-outline">
@@ -252,8 +252,11 @@ export function ReaderSetupScreen({ navigation }: Props) {
       >
         <View style={styles.column}>
           <Notice tone="info">
-            Setup codes are for readers set up with a token. A reader showing a pairing code is managed in Attend:
-            scan the code on its screen with your phone’s camera instead.
+            <Text style={styles.noticeText}>
+              Setup codes are for readers set up with a token. A reader showing a pairing code is managed in
+              Attend, and is paired instead.
+            </Text>
+            <Button title="Pair a reader" variant="link" onPress={() => navigation.navigate('ReaderPair')} />
           </Notice>
 
           {!isLoading && contexts.length === 0 ? (
@@ -377,6 +380,7 @@ const makeStyles = (colors: ThemeColors, theme: Theme) => StyleSheet.create({
   content: { paddingBottom: 40 },
   column: { width: '100%', maxWidth: 620, alignSelf: 'center' },
   hint: { fontSize: 13, color: colors.gray[600] },
+  noticeText: { fontSize: 14, lineHeight: 20, color: colors.gray[800] },
   keyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   keyToggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   actions: { gap: 10, paddingHorizontal: 16, paddingTop: 18 },

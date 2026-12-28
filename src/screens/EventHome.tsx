@@ -211,12 +211,12 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
         }]
       : []),
     {
-      key: 'reader-setup',
+      key: 'readers',
       icon: 'hardware-chip-outline',
-      label: 'Reader setup',
-      detail: 'Show a setup code',
+      label: 'Readers',
+      detail: 'Pair and manage',
       tint: colors.gray[700],
-      onPress: () => openStack('ReaderSetup'),
+      onPress: () => openStack('Readers'),
     },
   ];
 

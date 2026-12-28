@@ -376,6 +376,133 @@ describe('api.getInbox', () => {
   });
 });
 
+describe('reader pairing and management', () => {
+  function errorResponse(status: number, body: unknown) {
+    return { ok: false, status, text: async () => JSON.stringify(body) };
+  }
+
+  it('looks a pairing code up as part of the path', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ pairing: { user_code: 'KQ7M-2XWP', hardware: 'proxmobil3', serial: null, expires_in: 840 } })
+    );
+
+    const pairing = await api.getReaderPairing('KQ7M2XWP');
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/reader_pairings\/KQ7M2XWP$/);
+    expect(init.method).toBeUndefined();
+    expect(pairing).toEqual({ user_code: 'KQ7M-2XWP', hardware: 'proxmobil3', serial: null, expires_in: 840 });
+  });
+
+  it('never lets a code change which endpoint is asked', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ pairing: { user_code: 'X' } }));
+
+    await api.getReaderPairing('../events/evt-1/readers?x=1#');
+
+    const url = mockFetch.mock.calls[0][0] as string;
+    expect(url).toContain('/api/v1/reader_pairings/..%2Fevents%2Fevt-1%2Freaders%3Fx%3D1%23');
+  });
+
+  it('reports Attend’s answer for a code no reader is waiting with', async () => {
+    mockFetch.mockResolvedValueOnce(errorResponse(404, { error: 'No reader is waiting with that code' }));
+
+    await expect(api.getReaderPairing('KQ7M2XWP')).rejects.toMatchObject({
+      status: 404,
+      message: 'No reader is waiting with that code',
+    });
+  });
+
+  it('lists an event’s readers', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ readers: [{ id: 'r-1', name: 'Front door', event_id: 'evt-1' }] }));
+
+    const readers = await api.getReaders('evt-1');
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/events\/evt-1\/readers$/);
+    expect(readers).toEqual([{ id: 'r-1', name: 'Front door', event_id: 'evt-1' }]);
+  });
+
+  it('answers an empty list when Attend sends none', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({}));
+
+    expect(await api.getReaders('evt-1')).toEqual([]);
+  });
+
+  it('approves a pairing with the fields at the top level, as the spec has them', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ reader: { id: 'r-1', name: 'Front door', event_id: 'evt-1' } }));
+
+    const reader = await api.pairReader('evt-1', {
+      user_code: 'KQ7M2XWP',
+      name: 'Front door',
+      scan_context_id: 'ctx-doors',
+      settings: { show_group: false },
+    });
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/events\/evt-1\/readers$/);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({
+      user_code: 'KQ7M2XWP',
+      name: 'Front door',
+      scan_context_id: 'ctx-doors',
+      settings: { show_group: false },
+    });
+    expect(reader.id).toBe('r-1');
+  });
+
+  it('passes on why Attend refused a pairing', async () => {
+    mockFetch.mockResolvedValueOnce(
+      errorResponse(422, { error: 'Only a safeguarding lead or a global admin can show freedom waivers' })
+    );
+
+    await expect(api.pairReader('evt-1', { user_code: 'KQ7M2XWP', name: 'Front door' })).rejects.toMatchObject({
+      status: 422,
+      message: 'Only a safeguarding lead or a global admin can show freedom waivers',
+    });
+  });
+
+  it('does not call a pairing done when Attend sends no reader back', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({}));
+
+    await expect(api.pairReader('evt-1', { user_code: 'KQ7M2XWP', name: 'Front door' })).rejects.toThrow(
+      'Attend didn’t confirm the pairing.'
+    );
+  });
+
+  it('sends only what changes, keeping null for a setting given back to the reader', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ reader: { id: 'r-1', name: 'Door 1', event_id: 'evt-1' } }));
+
+    await api.updateReader('evt-1', 'r-1', { name: 'Door 1', settings: { brightness: null, beep: false } });
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/events\/evt-1\/readers\/r-1$/);
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ name: 'Door 1', settings: { brightness: null, beep: false } });
+  });
+
+  it('takes a reader over and moves it with the same call', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ reader: { id: 'r-1', name: 'Door 1', event_id: 'evt-1' } }))
+      .mockResolvedValueOnce(jsonResponse({ reader: { id: 'r-1', name: 'Door 1', event_id: 'evt-2' } }));
+
+    await api.updateReader('evt-1', 'r-1', { take_over: true });
+    const moved = await api.updateReader('evt-1', 'r-1', { move_to_event_id: 'evt-2' });
+
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ take_over: true });
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ move_to_event_id: 'evt-2' });
+    expect(moved.event_id).toBe('evt-2');
+  });
+
+  it('unpairs a reader', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await api.unpairReader('evt-1', 'r-1');
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/events\/evt-1\/readers\/r-1$/);
+    expect(init.method).toBe('DELETE');
+  });
+});
+
 describe('api.recordIdCheck', () => {
   it('posts the outcome under id_check to the participant id_checks endpoint', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ note_id: 'note-1' }));

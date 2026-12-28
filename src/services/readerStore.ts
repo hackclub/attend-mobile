@@ -10,7 +10,7 @@ import { normalizeReaderName } from './readerSetup';
 export type ReaderNames = Record<string, string>;
 
 export interface ReaderMonitorView {
-  /** The reader being followed, by slug. Null follows every reader. */
+  /** The reader being followed, by its key (see readerFeed). Null follows every reader. */
   reader: string | null;
   /** Null follows every scan point. */
   scanContextId: string | null;

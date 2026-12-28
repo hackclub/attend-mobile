@@ -18,8 +18,10 @@ export const LATE_SCAN_AFTER_SECONDS = 60;
 
 export interface ReaderScan {
   id: string;
-  /** The reader's slug, from the scan's client_scan_id. */
+  /** Which reader made it. See `managedReaderKey`. */
   reader: string;
+  /** Attend's name for the reader when the scan was fetched, if it has one. */
+  readerName?: string | null;
   participantId?: string;
   participantEventId?: string;
   /** When the badge or ticket was read. */
@@ -41,15 +43,41 @@ function second(iso: string): number {
 }
 
 // Which reader made a scan (`scanReader`) and which readers there are
-// (`listReaders`) are decided in this file and nowhere else. All Attend says
-// about the device behind a scan today is its client_scan_id, `pm3:<reader>:
-// <uuid>`, so both come from that prefix. Once Attend names the reader on each
-// scan and lists an event's readers, these two functions are where to prefer
-// that, keeping the prefix for a server that doesn't.
+// (`listReaders`) are decided in this file and nowhere else.
+//
+// A reader paired in Attend is named on each of its scans (`reader`) and
+// listed by the event's readers endpoint, so both come from there. A reader
+// set up with a token is unknown to Attend: all it says about the device is
+// the scan's client_scan_id, `pm3:<reader>:<uuid>`, so for those, and for a
+// server that doesn't name readers yet, both come from that prefix.
 
-/** The slug of the reader that made a scan, or null for a scan no reader made. */
-export function scanReader(scan: Pick<RemoteScan, 'client_scan_id'>): string | null {
-  return parseReaderScanId(scan.client_scan_id)?.reader ?? null;
+/**
+ * How the monitor refers to a reader: `id:<Attend's id>` for one paired in
+ * Attend, and otherwise the slug in its scans. A slug is only ever lower-case
+ * letters, digits and dashes, so the two can't be mistaken for each other.
+ */
+export function managedReaderKey(id: string): string {
+  return `id:${id}`;
+}
+
+/** Attend's id for a reader paired in Attend, or null for a key that is a slug. */
+export function managedReaderId(key: string | null | undefined): string | null {
+  return key?.startsWith('id:') && key.length > 3 ? key.slice(3) : null;
+}
+
+export interface ScanReader {
+  key: string;
+  /** Attend's name for it. Null for a token reader, which Attend has no name for. */
+  name: string | null;
+}
+
+/** The reader that made a scan, or null for a scan no reader made. */
+export function scanReader(scan: Pick<RemoteScan, 'client_scan_id' | 'reader'>): ScanReader | null {
+  if (scan.reader?.id) {
+    return { key: managedReaderKey(scan.reader.id), name: scan.reader.name?.trim() || null };
+  }
+  const slug = parseReaderScanId(scan.client_scan_id)?.reader;
+  return slug ? { key: slug, name: null } : null;
 }
 
 /** The scan as the monitor keeps it, or null for one a reader didn't make. */
@@ -58,7 +86,8 @@ export function toReaderScan(scan: RemoteScan): ReaderScan | null {
   if (!reader) return null;
   return {
     id: scan.id,
-    reader,
+    reader: reader.key,
+    readerName: reader.name,
     participantId: scan.participant_id,
     participantEventId: scan.participant_event_id,
     scannedAt: scan.scanned_at,
@@ -112,41 +141,61 @@ export function mergeReaderScans(
 }
 
 export interface ReaderOption {
-  slug: string;
-  /** The name staff gave the reader on this device, if they did. */
+  /** See `managedReaderKey`. */
+  key: string;
+  /** Attend's name for it, or the one staff gave it on this device. */
   name: string | null;
   /** What to call it: the name, or else the slug. */
   label: string;
+  /** Whether it is paired in Attend, as opposed to set up with a token. */
+  managed: boolean;
   scanCount: number;
   lastScannedAt: string | null;
 }
 
 /**
- * The readers to offer in the monitor's picker: every reader with a scan in
- * the feed, every reader set up from this device (it may not have scanned
- * anyone yet), and the one being followed, so it never drops out of its own
- * picker.
+ * The readers to offer in the monitor's picker: every reader paired to the
+ * event in Attend (`paired`), every reader with a scan in the feed, every
+ * reader set up from this device (it may not have scanned anyone yet), and
+ * the one being followed, so it never drops out of its own picker.
+ *
+ * A paired reader goes by the name Attend has for it now, and failing that
+ * the name on its newest scan. A token reader goes by the name staff gave it
+ * on this device (`names`, by slug), and failing that its slug.
  */
 export function listReaders(
   scans: ReaderScan[],
   names: Record<string, string> = {},
-  selected?: string | null
+  selected?: string | null,
+  paired: { id: string; name: string }[] = []
 ): ReaderOption[] {
   const readers = new Map<string, ReaderOption>();
-  const ensure = (slug: string): ReaderOption => {
-    let reader = readers.get(slug);
+  const ensure = (key: string, attendName?: string | null): ReaderOption => {
+    let reader = readers.get(key);
     if (!reader) {
-      const name = names[slug] || null;
-      reader = { slug, name, label: name ?? slug, scanCount: 0, lastScannedAt: null };
-      readers.set(slug, reader);
+      const managed = managedReaderId(key) !== null;
+      const name = (managed ? attendName?.trim() : names[key]) || null;
+      reader = {
+        key,
+        name,
+        label: name ?? (managed ? 'Unnamed reader' : key),
+        managed,
+        scanCount: 0,
+        lastScannedAt: null,
+      };
+      readers.set(key, reader);
+    } else if (!reader.name && reader.managed && attendName?.trim()) {
+      reader.name = attendName.trim();
+      reader.label = reader.name;
     }
     return reader;
   };
 
+  for (const reader of paired) ensure(managedReaderKey(reader.id), reader.name);
   for (const slug of Object.keys(names)) ensure(slug);
   if (selected) ensure(selected);
   for (const scan of scans) {
-    const reader = ensure(scan.reader);
+    const reader = ensure(scan.reader, scan.readerName);
     reader.scanCount += 1;
     if (!reader.lastScannedAt || time(scan.scannedAt) > time(reader.lastScannedAt)) {
       reader.lastScannedAt = scan.scannedAt;
@@ -155,7 +204,7 @@ export function listReaders(
 
   return [...readers.values()].sort((a, b) =>
     a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
-    || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
+    || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
   );
 }
 

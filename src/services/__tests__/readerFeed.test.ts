@@ -7,6 +7,8 @@ import {
   formatAge,
   lateBySeconds,
   listReaders,
+  managedReaderId,
+  managedReaderKey,
   mergeReaderScans,
   nextPollDelay,
   scanIsSettled,
@@ -18,7 +20,7 @@ import {
   type FeedStatus,
   type ReaderScan,
 } from '../readerFeed';
-import type { Participant, RemoteScan, ScanByContext, ScanContext } from '../../types';
+import type { Participant, ReaderRef, RemoteScan, ScanByContext, ScanContext } from '../../types';
 
 const DOORS: ScanContext = { id: 'ctx-doors', name: 'Doors', checks_in: true, is_airport: false };
 const LUNCH: ScanContext = { id: 'ctx-lunch', name: 'Lunch', checks_in: false, is_airport: false };
@@ -29,8 +31,15 @@ beforeEach(() => {
   nextId = 0;
 });
 
-function remote(overrides: Partial<RemoteScan> & { reader?: string | null } = {}): RemoteScan {
-  const { reader = 'door-1', ...rest } = overrides;
+// `reader` is the slug in the scan's id, as a token reader sends it. `paired`
+// is the reader Attend names on the scan, for one paired in Attend.
+type ScanOverrides = Omit<Partial<RemoteScan>, 'reader'> & {
+  reader?: string | null;
+  paired?: ReaderRef | null;
+};
+
+function remote(overrides: ScanOverrides = {}): RemoteScan {
+  const { reader = 'door-1', paired, ...rest } = overrides;
   nextId += 1;
   const id = `scan-${String(nextId).padStart(3, '0')}`;
   return {
@@ -43,11 +52,12 @@ function remote(overrides: Partial<RemoteScan> & { reader?: string | null } = {}
     client_scan_id: reader === null ? null : `pm3:${reader}:uuid-${id}`,
     source: 'nfc',
     scan_context: DOORS,
+    ...(paired === undefined ? {} : { reader: paired }),
     ...rest,
   };
 }
 
-function reader(overrides: Partial<RemoteScan> & { reader?: string | null } = {}): ReaderScan {
+function reader(overrides: ScanOverrides = {}): ReaderScan {
   return toReaderScan(remote(overrides)) as ReaderScan;
 }
 
@@ -71,6 +81,7 @@ describe('toReaderScan', () => {
     ).toEqual({
       id: 's1',
       reader: 'door-2',
+      readerName: null,
       participantId: 'person-1',
       participantEventId: 'reg-1',
       scannedAt: '2026-12-28T10:00:00Z',
@@ -204,8 +215,8 @@ describe('listReaders', () => {
     ]).scans;
 
     expect(listReaders(scans)).toEqual([
-      { slug: 'door-1', name: null, label: 'door-1', scanCount: 3, lastScannedAt: '2026-12-28T10:03:00Z' },
-      { slug: 'door-2', name: null, label: 'door-2', scanCount: 1, lastScannedAt: '2026-12-28T10:00:00Z' },
+      { key: 'door-1', name: null, label: 'door-1', managed: false, scanCount: 3, lastScannedAt: '2026-12-28T10:03:00Z' },
+      { key: 'door-2', name: null, label: 'door-2', managed: false, scanCount: 1, lastScannedAt: '2026-12-28T10:00:00Z' },
     ]);
   });
 
@@ -213,7 +224,7 @@ describe('listReaders', () => {
     const scans = [reader({ reader: 'door-1' })];
 
     expect(listReaders(scans, { 'door-1': 'Door 1' })[0]).toMatchObject({
-      slug: 'door-1',
+      key: 'door-1',
       name: 'Door 1',
       label: 'Door 1',
       scanCount: 1,
@@ -222,12 +233,67 @@ describe('listReaders', () => {
 
   it('includes a reader set up here that has not scanned anyone yet', () => {
     expect(listReaders([], { 'side-gate': 'Side gate' })).toEqual([
-      { slug: 'side-gate', name: 'Side gate', label: 'Side gate', scanCount: 0, lastScannedAt: null },
+      { key: 'side-gate', name: 'Side gate', label: 'Side gate', managed: false, scanCount: 0, lastScannedAt: null },
+    ]);
+  });
+
+  it('lists a reader paired in Attend under the name Attend has for it', () => {
+    const scans = [reader({ paired: { id: 'r-1', name: 'Front door' } })];
+
+    expect(listReaders(scans)).toEqual([
+      {
+        key: 'id:r-1',
+        name: 'Front door',
+        label: 'Front door',
+        managed: true,
+        scanCount: 1,
+        lastScannedAt: '2026-12-28T10:00:00Z',
+      },
+    ]);
+  });
+
+  it('includes a paired reader that has not scanned anyone yet', () => {
+    expect(listReaders([], {}, null, [{ id: 'r-2', name: 'Lunch line' }])).toEqual([
+      { key: 'id:r-2', name: 'Lunch line', label: 'Lunch line', managed: true, scanCount: 0, lastScannedAt: null },
+    ]);
+  });
+
+  it('prefers the name Attend has now to the one on an older scan', () => {
+    const scans = [reader({ paired: { id: 'r-1', name: 'Door 1' } })];
+
+    const [option] = listReaders(scans, {}, null, [{ id: 'r-1', name: 'Front door' }]);
+
+    expect(option).toMatchObject({ key: 'id:r-1', label: 'Front door', scanCount: 1 });
+  });
+
+  it('counts a renamed paired reader once, under its newest name', () => {
+    const scans = [
+      reader({ paired: { id: 'r-1', name: 'Front door' }, scanned_at: '2026-12-28T10:05:00Z' }),
+      reader({ paired: { id: 'r-1', name: 'Door 1' }, scanned_at: '2026-12-28T10:00:00Z' }),
+    ];
+
+    expect(listReaders(scans)).toEqual([
+      expect.objectContaining({ key: 'id:r-1', label: 'Front door', scanCount: 2 }),
+    ]);
+  });
+
+  it('never gives a paired reader the name a token reader was given on this device', () => {
+    const scans = [reader({ reader: 'door-1', paired: { id: 'door-1', name: '' } })];
+
+    expect(listReaders(scans, { 'door-1': 'Door 1', 'id:door-1': 'Mine' })).toEqual([
+      expect.objectContaining({ key: 'door-1', label: 'Door 1', managed: false, scanCount: 0 }),
+      expect.objectContaining({ key: 'id:door-1', label: 'Unnamed reader', managed: true, scanCount: 1 }),
+    ]);
+  });
+
+  it('keeps a paired reader being followed after it is unpaired', () => {
+    expect(listReaders([], {}, 'id:gone')).toEqual([
+      expect.objectContaining({ key: 'id:gone', label: 'Unnamed reader', managed: true }),
     ]);
   });
 
   it('keeps the reader being followed even when nothing else knows it', () => {
-    expect(listReaders([], {}, 'door-9').map(option => option.slug)).toEqual(['door-9']);
+    expect(listReaders([], {}, 'door-9').map(option => option.key)).toEqual(['door-9']);
     expect(listReaders([], {}, null)).toEqual([]);
   });
 
@@ -372,13 +438,60 @@ describe('scanStanding', () => {
 
 describe('scanReader', () => {
   it('reads the reader off the scan id a reader sends', () => {
-    expect(scanReader({ client_scan_id: 'pm3:door-1:5f0c' })).toBe('door-1');
+    expect(scanReader({ client_scan_id: 'pm3:door-1:5f0c' })).toEqual({ key: 'door-1', name: null });
   });
 
   it('answers null for a scan a phone or the web made', () => {
     expect(scanReader({ client_scan_id: 'a3b1-phone' })).toBeNull();
     expect(scanReader({ client_scan_id: null })).toBeNull();
     expect(scanReader({})).toBeNull();
+    expect(scanReader({ client_scan_id: 'a3b1-phone', reader: null })).toBeNull();
+  });
+
+  it('prefers the reader Attend names to the one in the scan id', () => {
+    expect(
+      scanReader({ client_scan_id: 'pm3:door-1:5f0c', reader: { id: 'r-1', name: 'Front door' } })
+    ).toEqual({ key: 'id:r-1', name: 'Front door' });
+  });
+
+  it('knows a paired reader whose scan id says nothing', () => {
+    expect(scanReader({ client_scan_id: null, reader: { id: 'r-1', name: ' Front door ' } })).toEqual({
+      key: 'id:r-1',
+      name: 'Front door',
+    });
+  });
+
+  it('falls back to the scan id when Attend names no reader', () => {
+    expect(scanReader({ client_scan_id: 'pm3:door-1:5f0c', reader: null })).toEqual({
+      key: 'door-1',
+      name: null,
+    });
+  });
+});
+
+describe('managedReaderKey', () => {
+  it('can never be a slug, and a slug can never be one', () => {
+    expect(managedReaderKey('8d3c1f52')).toBe('id:8d3c1f52');
+    expect(managedReaderId('id:8d3c1f52')).toBe('8d3c1f52');
+    expect(managedReaderId('door-1')).toBeNull();
+    expect(managedReaderId('id')).toBeNull();
+    expect(managedReaderId('id:')).toBeNull();
+    expect(managedReaderId(null)).toBeNull();
+  });
+});
+
+describe('a paired reader in the feed', () => {
+  it('keeps its scans together and apart from a token reader with the same slug', () => {
+    const paired = { id: 'r-1', name: 'Door 1' };
+    const { scans } = mergeReaderScans([], [
+      remote({ id: 'a', reader: 'door-1', paired }),
+      remote({ id: 'b', reader: 'door-1' }),
+      remote({ id: 'c', reader: null, paired }),
+    ]);
+
+    expect(scansForReader(scans, 'id:r-1').map(scan => scan.id).sort()).toEqual(['a', 'c']);
+    expect(scansForReader(scans, 'door-1').map(scan => scan.id)).toEqual(['b']);
+    expect(scans.find(scan => scan.id === 'a')).toMatchObject({ reader: 'id:r-1', readerName: 'Door 1' });
   });
 });
 

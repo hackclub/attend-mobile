@@ -411,7 +411,96 @@ export interface RemoteScan {
   client_scan_id?: string | null;
   source?: ScanSource;
   scan_context?: ScanContext | null;
+  // The check-in reader that made the scan, when it is one paired in Attend.
+  // Null for a scan a person made, and absent on servers that predate it.
+  reader?: ReaderRef | null;
   created_at: string;
+}
+
+/** A check-in reader as a scan names it. */
+export interface ReaderRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * What staff have set for a check-in reader. A key that is missing is one
+ * nobody set: the device keeps its own default for it, so missing is never
+ * false or zero.
+ */
+export interface ReaderSettings {
+  /** 0 (off) to 10000 (full). */
+  brightness?: number;
+  beep?: boolean;
+  /** What the reader does with a scan while it has no connection. */
+  offline?: 'queue' | 'reject';
+  /** On unless switched off. */
+  show_group?: boolean;
+  /** Off unless switched on, and only some roles may switch it on. */
+  show_freedom_waiver?: boolean;
+  /** 0.5 to 30. */
+  result_seconds?: number;
+}
+
+/** A settings change: only the keys that change, with null to clear one. */
+export type ReaderSettingsPatch = { [K in keyof ReaderSettings]?: ReaderSettings[K] | null };
+
+export type ReaderNfcState = 'starting' | 'ready' | 'offline';
+
+/** A check-in reader paired to an event, as Attend describes it to staff. */
+export interface Reader {
+  id: string;
+  name: string;
+  event_id: string;
+  /** Null when its scan point was deleted; it needs another before it can scan. */
+  scan_context?: { id: string; name: string; checks_in?: boolean } | null;
+  settings?: ReaderSettings | null;
+  // What the device says about itself. Attend stores it as sent and checks
+  // none of it.
+  hardware?: string | null;
+  serial?: string | null;
+  firmware_version?: string | null;
+  paired_at?: string | null;
+  paired_by?: { id: string; name: string } | null;
+  /** Whose name its scans are recorded under. */
+  operator?: { id: string; name: string } | null;
+  status?: 'active' | 'suspended' | (string & {});
+  /** Why it is suspended, worded for the reader's public screen. */
+  status_message?: string | null;
+  /** Whether it reported in within the last minute. */
+  online?: boolean;
+  last_seen_at?: string | null;
+  /** Scans it held and hadn't sent, as of last_seen_at. */
+  queued_scans?: number | null;
+  nfc?: ReaderNfcState | (string & {}) | null;
+  uptime_seconds?: number | null;
+}
+
+/** A reader waiting to be paired, as the reader itself reported it. */
+export interface ReaderPairing {
+  user_code: string;
+  hardware?: string | null;
+  serial?: string | null;
+  firmware_version?: string | null;
+  /** Seconds left to approve it. */
+  expires_in?: number;
+}
+
+export interface PairReaderInput {
+  user_code: string;
+  name: string;
+  /** Left out, Attend uses the event's check-in scan point. */
+  scan_context_id?: string;
+  settings?: ReaderSettings;
+}
+
+/** A change to a reader. Only what changes is sent. */
+export interface ReaderUpdate {
+  name?: string;
+  scan_context_id?: string;
+  settings?: ReaderSettingsPatch;
+  take_over?: true;
+  move_to_event_id?: string;
 }
 
 export type ScanSource = 'qr' | 'nfc' | 'manual';
@@ -505,6 +594,9 @@ export type RootStackParamList = {
   // is a reader's slug; without it the monitor follows what it last did.
   ReaderMonitor: { reader?: string; scanContextId?: string } | undefined;
   ReaderSetup: undefined;
+  Readers: undefined;
+  ReaderPair: undefined;
+  ReaderDetail: { readerId: string };
   KioskSetup: { scanContextId?: string; scanContextName?: string };
   Kiosk: {
     pin: string;

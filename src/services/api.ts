@@ -30,6 +30,10 @@ import type {
   ParticipantsSyncPage,
   ScanContext,
   ScansSyncPage,
+  PairReaderInput,
+  Reader,
+  ReaderPairing,
+  ReaderUpdate,
   Ticket,
   User,
 } from '../types';
@@ -354,6 +358,69 @@ class ApiClient {
       synced_at: response.synced_at ?? '',
       has_more: response.has_more ?? false,
     };
+  }
+
+  // Check-in readers paired in Attend. A reader starts a pairing itself and
+  // shows a short code; staff look the code up, then approve it for an event.
+
+  /**
+   * Which reader is waiting with a pairing code, as the reader described
+   * itself. Attend ignores case, hyphens and spaces in the code.
+   */
+  async getReaderPairing(
+    userCode: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<ReaderPairing> {
+    const response = await this.request<{ pairing?: ReaderPairing }>(
+      `/api/v1/reader_pairings/${encodeURIComponent(userCode)}`,
+      { signal: options.signal }
+    );
+    if (!response.pairing) throw new Error('Attend didn’t describe a reader for that code.');
+    return response.pairing;
+  }
+
+  /** The event's paired readers, by name, with what each last reported. */
+  async getReaders(
+    eventId: string,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<Reader[]> {
+    const response = await this.request<{ readers?: Reader[] }>(
+      `/api/v1/events/${eventId}/readers`,
+      { signal: options.signal },
+      options.timeoutMs
+    );
+    return response.readers ?? [];
+  }
+
+  /**
+   * Approves the pairing a reader is showing the code for. The caller becomes
+   * the reader's operator: its scans are recorded under their name.
+   */
+  async pairReader(eventId: string, input: PairReaderInput): Promise<Reader> {
+    const response = await this.request<{ reader?: Reader }>(
+      `/api/v1/events/${eventId}/readers`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+    if (!response.reader) throw new Error('Attend didn’t confirm the pairing.');
+    return response.reader;
+  }
+
+  /**
+   * Renames a reader, changes its scan point or settings, takes it over, or
+   * moves it to another event. After a move it is found under that event.
+   */
+  async updateReader(eventId: string, readerId: string, update: ReaderUpdate): Promise<Reader> {
+    const response = await this.request<{ reader?: Reader }>(
+      `/api/v1/events/${eventId}/readers/${readerId}`,
+      { method: 'PATCH', body: JSON.stringify(update) }
+    );
+    if (!response.reader) throw new Error('Attend didn’t confirm the change.');
+    return response.reader;
+  }
+
+  /** Unpairs a reader. Scans it hasn't sent yet are lost. */
+  async unpairReader(eventId: string, readerId: string): Promise<void> {
+    await this.request(`/api/v1/events/${eventId}/readers/${readerId}`, { method: 'DELETE' });
   }
 
   async createScan(
