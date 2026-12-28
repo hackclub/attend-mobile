@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import { checkinCodes } from '../services/checkinCodes';
-import { nfcService } from '../services/nfc';
+import { nfcService, type NFCReadResult } from '../services/nfc';
 import { offlineScans, type QueuedVerdict } from '../services/offlineScans';
 import { ParticipantIndex } from '../services/participantIndex';
 import {
@@ -11,6 +11,7 @@ import {
   createAttemptId,
   failedResult,
   invalidTicketResult,
+  nfcSheetMessage,
   parseQRCode,
   resultFromResponse,
   retryableFailure,
@@ -30,6 +31,9 @@ const CHECKIN_CODES_REFRESH_MS = 5 * 60_000;
 // withdrawn since, or a key may have been retired. A ticket that checks out
 // against it is treated as unchecked. A forged one is still turned away.
 const CHECKIN_CODES_TRUSTED_MS = 24 * 60 * 60_000;
+
+// Reads in a row with nothing on them before a badge counts as blank.
+const NFC_MISSES_BEFORE_FAILING = 3;
 
 interface ScanRequest {
   kind: 'participant' | 'badge';
@@ -61,7 +65,9 @@ export function useScanner(options: {
   const codeGateRef = useRef(new SameCodeGate(3000));
   const lastRequestRef = useRef<ScanRequest | null>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
-  const nfcReadRef = useRef<symbol | null>(null);
+  const nfcSessionRef = useRef<AbortController | null>(null);
+  const nfcProgressRef = useRef<{ misses: number; missedTagId?: string; handledTagId?: string }>({ misses: 0 });
+  const [isNfcActive, setIsNfcActive] = useState(false);
   const checkinCodesRef = useRef<{ eventId: string; material: CheckinCodeMaterial; fetchedAt: number } | null>(null);
   const currentEventId = state.currentEvent?.id ?? null;
   const currentEventIdRef = useRef<string | null>(currentEventId);
@@ -88,7 +94,9 @@ export function useScanner(options: {
     lastRequestRef.current = null;
     requestAbortRef.current?.abort();
     requestAbortRef.current = null;
-    nfcReadRef.current = null;
+    nfcSessionRef.current?.abort();
+    nfcSessionRef.current = null;
+    setIsNfcActive(false);
     processingRef.current = false;
     setIsProcessing(false);
     setLastScan(null);
@@ -399,83 +407,112 @@ export function useScanner(options: {
     return runParsed(parsed, data, source, selectedContext);
   }, [contextsReady, runParsed, selectedContext]);
 
-  const handleNFCScan = useCallback(async (): Promise<ScannerResult | null> => {
-    if (processingRef.current || !contextsReady) return null;
-    if (needsContext) return contextRequiredResult('nfc');
-
-    const eventIdAtStart = currentEventIdRef.current;
-    const nfcRead = Symbol('nfc-read');
-    nfcReadRef.current = nfcRead;
-    processingRef.current = true;
-    setIsProcessing(true);
-    let nfcResult;
-    try {
-      nfcResult = await nfcService.readTag();
-    } catch (error) {
-      if (currentEventIdRef.current !== eventIdAtStart) return null;
-      const result = failedResult(error, {
+  // One tag from the open NFC session. True when it was a new scan.
+  const handleNfcTag = useCallback(async (
+    read: NFCReadResult,
+    show: (message: string) => Promise<void>
+  ): Promise<boolean> => {
+    const fail = async (message: string, rawData = '') => {
+      const result = failedResult(new Error(message), {
         attemptId: createAttemptId(),
-        rawData: '',
+        rawData,
         source: 'nfc',
       });
       setLastScan(result);
-      return result;
-    } finally {
-      if (nfcReadRef.current === nfcRead) {
-        nfcReadRef.current = null;
-        processingRef.current = false;
-        setIsProcessing(false);
+      await show(nfcSheetMessage(result));
+    };
+    const progress = nfcProgressRef.current;
+
+    if (!read.success || !read.payload || !read.type) {
+      // A badge lifted away mid-read looks the same as a blank one. Say
+      // nothing if it was just scanned, and only fail it if it stays put.
+      if (!read.tagId || read.tagId === progress.handledTagId) return false;
+      progress.misses = read.tagId === progress.missedTagId ? progress.misses + 1 : 1;
+      progress.missedTagId = read.tagId;
+      if (progress.misses === 1) {
+        await show('Hold the badge still for a moment longer');
+      } else if (progress.misses === NFC_MISSES_BEFORE_FAILING) {
+        await fail('No Attend data found on this NFC tag.');
       }
+      return false;
     }
 
-    if (currentEventIdRef.current !== eventIdAtStart) return null;
+    progress.misses = 0;
+    if (!codeGateRef.current.accept(`nfc:${read.payload}`)) return false;
+    progress.handledTagId = read.tagId;
 
-    if (!nfcResult.success) {
-      if (nfcResult.error === 'Cancelled') return null;
-      const result = failedResult(new Error(nfcResult.error || 'NFC read failed.'), {
-        attemptId: createAttemptId(),
-        rawData: nfcResult.payload ?? '',
-        source: 'nfc',
-      });
-      setLastScan(result);
-      return result;
+    const parsed = read.type === 'external' ? null : parseQRCode(read.payload);
+    if (read.type !== 'external' && !parsed) {
+      await fail('Unrecognized Attend NFC data.', read.payload);
+      return true;
     }
 
-    if (!nfcResult.payload || !nfcResult.type) {
-      const result = failedResult(new Error('No Attend data found on this NFC tag.'), {
-        attemptId: createAttemptId(),
-        rawData: '',
-        source: 'nfc',
-      });
-      setLastScan(result);
-      return result;
-    }
-
-    if (!codeGateRef.current.accept(`nfc:${nfcResult.payload}`)) return null;
-
-    if (nfcResult.type === 'external') {
-      return runRequest({
+    await show('Checking…');
+    const result = parsed
+      ? await runParsed(parsed, read.payload, 'nfc', selectedContext)
+      : await runRequest({
         kind: 'badge',
-        identifier: nfcResult.payload,
-        rawData: nfcResult.payload,
+        identifier: read.payload,
+        rawData: read.payload,
         source: 'nfc',
         scanContext: selectedContext,
       });
+    if (!result) {
+      // Another scan was still being sent, so this one never went.
+      codeGateRef.current.reset();
+      await show('Tap that badge again');
+      return false;
+    }
+    await show(nfcSheetMessage(result));
+    return true;
+  }, [runParsed, runRequest, selectedContext]);
+  // The session outlives many renders; each tag needs the current context
+  // and roster rather than the ones from when it opened.
+  const handleNfcTagRef = useRef(handleNfcTag);
+  useLayoutEffect(() => {
+    handleNfcTagRef.current = handleNfcTag;
+  }, [handleNfcTag]);
+
+  const stopNFCScanning = useCallback(() => {
+    nfcSessionRef.current?.abort();
+    nfcSessionRef.current = null;
+    setIsNfcActive(false);
+  }, []);
+
+  useEffect(() => stopNFCScanning, [stopNFCScanning]);
+
+  // Scans badge after badge until staff cancel the sheet or stop using it.
+  const startNFCScanning = useCallback(async (): Promise<void> => {
+    if (processingRef.current || nfcSessionRef.current || !contextsReady) return;
+    if (needsContext) {
+      contextRequiredResult('nfc');
+      return;
     }
 
-    const parsed = parseQRCode(nfcResult.payload);
-    if (!parsed) {
-      const result = failedResult(new Error('Unrecognized Attend NFC data.'), {
+    const session = new AbortController();
+    nfcSessionRef.current = session;
+    nfcProgressRef.current = { misses: 0 };
+    setIsNfcActive(true);
+    try {
+      await nfcService.readTags(
+        (read, show) => handleNfcTagRef.current(read, show),
+        session.signal
+      );
+    } catch (error) {
+      if (session.signal.aborted) return;
+      console.warn('[Scanner] NFC session ended:', error);
+      setLastScan(failedResult(new Error('NFC stopped. Tap NFC to start again.'), {
         attemptId: createAttemptId(),
-        rawData: nfcResult.payload,
+        rawData: '',
         source: 'nfc',
-      });
-      setLastScan(result);
-      return result;
+      }));
+    } finally {
+      if (nfcSessionRef.current === session) {
+        nfcSessionRef.current = null;
+        setIsNfcActive(false);
+      }
     }
-
-    return runParsed(parsed, nfcResult.payload, 'nfc', selectedContext);
-  }, [contextRequiredResult, contextsReady, needsContext, runParsed, runRequest, selectedContext]);
+  }, [contextRequiredResult, contextsReady, needsContext]);
 
   const retryLastScan = useCallback((): Promise<ScannerResult | null> => {
     const request = lastRequestRef.current;
@@ -499,7 +536,9 @@ export function useScanner(options: {
 
   return {
     handleScan,
-    handleNFCScan,
+    startNFCScanning,
+    stopNFCScanning,
+    isNfcActive,
     retryLastScan,
     isProcessing,
     lastScan,

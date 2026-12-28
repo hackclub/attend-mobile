@@ -16,8 +16,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTabBarInset } from '../hooks/useTabBarInset';
 import { useCameraPermissions } from 'expo-camera';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useScannerCamera } from '../components/ScannerCamera';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScannerResultCard } from '../components/ScannerResultCard';
@@ -34,6 +35,8 @@ import type { Participant, RootStackParamList, ScanContext } from '../types';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ManualEntryMode = 'none' | 'search';
+
+const NFC_KEEP_AWAKE_TAG = 'attend-nfc-scanning';
 
 // A query that reads as an attendee/participant-event ID rather than a name or
 // email: one unbroken run of hex/dash characters (UUIDs) or 8+ alphanumerics.
@@ -55,10 +58,13 @@ function ContextIcon({ context, color = colors.white }: { context: ScanContext; 
 
 export function ScannerScreen() {
   const navigation = useNavigation<NavigationProp>();
+  const isFocused = useIsFocused();
   const { state } = useApp();
   const {
     handleScan,
-    handleNFCScan,
+    startNFCScanning,
+    stopNFCScanning,
+    isNfcActive,
     retryLastScan,
     clearLastScan,
     isProcessing,
@@ -75,7 +81,7 @@ export function ScannerScreen() {
   // Scanning itself works for every staff role; searching the roster and
   // opening a participant do not, so both entry points come and go with access.
   const { canViewParticipantRecords } = useEventAccess();
-  const { isSupported: nfcSupported, isReading: nfcReading } = useNFC();
+  const { isSupported: nfcSupported } = useNFC();
   const { isRegular } = useResponsiveLayout();
   const { width, height } = useWindowDimensions();
   // Zero once the native bar is laid out as a side rail — see useTabBarInset.
@@ -106,6 +112,7 @@ export function ScannerScreen() {
   // covered with the reason instead of failing a scan they lined up.
   const cameraScanningEnabled = manualEntryMode === 'none'
     && !contextDropdownOpen
+    && !isNfcActive
     && canScan;
   const scannerStatus = isProcessing
     ? 'Confirming scan'
@@ -115,7 +122,9 @@ export function ScannerScreen() {
         ? 'Choose a context'
         : !isFeedbackReady
           ? 'Preparing feedback'
-          : 'Ready to scan';
+          : isNfcActive
+            ? 'Scanning NFC badges'
+            : 'Ready to scan';
 
   const measureScanArea = useCallback(() => {
     scanAreaRef.current?.measureInWindow((x, y, w, h) => {
@@ -135,6 +144,19 @@ export function ScannerScreen() {
     lastFeedbackAttemptRef.current = lastScan.attemptId;
     play(lastScan.outcome);
   }, [lastScan, play]);
+
+  useEffect(() => {
+    if (!isFocused) stopNFCScanning();
+  }, [isFocused, stopNFCScanning]);
+
+  // Badge taps don't count as touches, so iOS would lock mid-queue.
+  useEffect(() => {
+    if (!isNfcActive) return;
+    void activateKeepAwakeAsync(NFC_KEEP_AWAKE_TAG).catch(() => {});
+    return () => {
+      void deactivateKeepAwake(NFC_KEEP_AWAKE_TAG).catch(() => {});
+    };
+  }, [isNfcActive]);
 
   const { preview, lightButton } = useScannerCamera(
     hasEvent && !!permission?.granted,
@@ -227,6 +249,41 @@ export function ScannerScreen() {
       />
     );
   }
+
+  const resultCard = lastScan ? (
+    <View
+      // Anchor above the scan tools row: tools (54) + dock padding
+      // (8 + tab bar) + 10 gap. A percentage bottom misresolves once
+      // the dock has dynamic padding, so compute it explicitly. The iOS NFC
+      // sheet covers that spot, so while it is up the card moves to the top.
+      style={[
+        styles.resultCardOverlay,
+        isNfcActive ? { top: 8 } : { bottom: 54 + 8 + tabBarHeight + 10 },
+      ]}
+      pointerEvents="box-none"
+    >
+      <ScrollView
+        style={[
+          styles.resultCardScroll,
+          { maxHeight: Math.max(200, Math.min(height * 0.5, 480)) },
+        ]}
+        contentContainerStyle={styles.resultCardWrap}
+        bounces={false}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+      >
+        <ScannerResultCard
+          result={lastScan}
+          onDetails={canViewParticipantRecords ? viewDetails : undefined}
+          onClear={clearLastScan}
+          onRetry={() => {
+            recordScannerActivity();
+            void retryLastScan();
+          }}
+        />
+      </ScrollView>
+    </View>
+  ) : null;
 
   return (
     <View style={styles.container} onTouchStart={recordScannerActivity}>
@@ -349,56 +406,29 @@ export function ScannerScreen() {
               </Text>
             </View>
           ) : null}
+          {isNfcActive ? resultCard : null}
         </View>
 
         <View style={[styles.bottomDock, { paddingBottom: 8 + tabBarHeight }]}>
-          {lastScan ? (
-            <View
-              // Anchor above the scan tools row: tools (54) + dock padding
-              // (8 + tab bar) + 10 gap. A percentage bottom misresolves once
-              // the dock has dynamic padding, so compute it explicitly.
-              style={[styles.resultCardOverlay, { bottom: 54 + 8 + tabBarHeight + 10 }]}
-              pointerEvents="box-none"
-            >
-              <ScrollView
-                style={[
-                  styles.resultCardScroll,
-                  { maxHeight: Math.max(200, Math.min(height * 0.5, 480)) },
-                ]}
-                contentContainerStyle={styles.resultCardWrap}
-                bounces={false}
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-              >
-                <ScannerResultCard
-                  result={lastScan}
-                  onDetails={canViewParticipantRecords ? viewDetails : undefined}
-                  onClear={clearLastScan}
-                  onRetry={() => {
-                    recordScannerActivity();
-                    void retryLastScan();
-                  }}
-                />
-              </ScrollView>
-            </View>
-          ) : null}
+          {isNfcActive ? null : resultCard}
 
           <View style={styles.scanTools}>
             {nfcSupported && Platform.OS === 'ios' ? (
               <ToolButton
                 icon="radio-outline"
-                label={nfcReading ? 'Reading' : 'NFC'}
-                disabled={isProcessing || nfcReading || !contextsReady}
+                label={isNfcActive ? 'Stop NFC' : 'NFC'}
+                disabled={!isNfcActive && (isProcessing || !contextsReady)}
                 onPress={() => {
                   recordScannerActivity();
-                  void handleNFCScan();
+                  if (isNfcActive) stopNFCScanning();
+                  else void startNFCScanning();
                 }}
               />
             ) : null}
             <ToolButton
               icon={canViewParticipantRecords ? 'search' : 'keypad-outline'}
               label={canViewParticipantRecords ? 'Search' : 'Enter ID'}
-              disabled={!contextsReady}
+              disabled={!contextsReady || isNfcActive}
               onPress={() => openManualEntry('search')}
             />
           </View>
