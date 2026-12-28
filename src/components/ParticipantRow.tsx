@@ -8,18 +8,26 @@ import type { Participant } from '../types';
 
 interface ParticipantRowProps {
   participant: Participant;
-  onPress: () => void;
+  // Given the participant back, so a list can pass one handler to every row
+  // instead of a new closure per row per render.
+  onPress: (participant: Participant) => void;
   selected?: boolean;
 }
 
-export function ParticipantRow({ participant, onPress, selected }: ParticipantRowProps) {
+// Memoized: a roster re-renders on every keystroke in search and every scan,
+// and only the rows whose record or selection changed need to follow.
+export const ParticipantRow = React.memo(function ParticipantRow({
+  participant,
+  onPress,
+  selected,
+}: ParticipantRowProps) {
   const styles = useThemedStyles(makeStyles);
   const hasAlerts = participant.has_anaphylaxis_risk || participant.high_support_flag;
 
   return (
     <TouchableOpacity
       style={[styles.container, selected && styles.containerSelected]}
-      onPress={onPress}
+      onPress={() => onPress(participant)}
       activeOpacity={0.7}
     >
       {selected && <View style={styles.selectionBar} />}
@@ -55,7 +63,7 @@ export function ParticipantRow({ participant, onPress, selected }: ParticipantRo
       </View>
     </TouchableOpacity>
   );
-}
+});
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {

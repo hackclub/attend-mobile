@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Three cells wide and two tall by default. minWidth and minHeight say so to
+  launchers before Android 12; targetCellWidth and targetCellHeight say it to
+  Android 12 and later. previewLayout and description are also Android 12 and
+  later: older launchers ignore them and show the app icon in the picker.
+
+  updatePeriodMillis is six hours. Nothing is fetched on that tick: it only
+  redraws from what the app last stored, so that a ticket for an event that
+  has ended gives way to the next one. The app also redraws the widget each
+  time the tickets screen loads.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/attend_widget_ticket_description"
+    android:initialLayout="@layout/attend_widget_ticket"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="180dp"
+    android:previewLayout="@layout/attend_widget_ticket_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="3"
+    android:updatePeriodMillis="21600000"
+    android:widgetCategory="home_screen" />

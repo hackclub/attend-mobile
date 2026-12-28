@@ -14,11 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
+import { useScannerCamera } from '../components/ScannerCamera';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { ParticipantAvatar } from '../components/ParticipantAvatar';
@@ -57,7 +58,6 @@ export function KioskScreen() {
   const scanSize = Math.min(windowWidth, windowHeight) * 0.55;
   const {
     handleScan,
-    isProcessing,
     lastScan,
     hideLastScan,
     scanContexts,
@@ -109,11 +109,14 @@ export function KioskScreen() {
     return () => clearTimeout(timer);
   }, [hideLastScan, lastScan]);
 
-  const onBarcode = async (r: BarcodeScanningResult) => {
-    recordScannerActivity();
-    if (isProcessing) return;
-    await handleScan(r.data, 'qr');
-  };
+  const { preview, lightButton } = useScannerCamera(
+    !!permission?.granted,
+    facing,
+    contextValid && !escapeOpen ? data => {
+      recordScannerActivity();
+      void handleScan(data, 'qr');
+    } : null
+  );
 
   const onUnlocked = () => {
     setEscapeOpen(false);
@@ -140,12 +143,7 @@ export function KioskScreen() {
     <View style={styles.container} onTouchStart={recordScannerActivity}>
       {/* The camera stage is always dark, whatever the system appearance. */}
       <StatusBar style="light" />
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        facing={facing}
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={contextValid && !escapeOpen ? onBarcode : undefined}
-      />
+      {preview}
 
       {/* Dim overlay to make UI readable */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -216,6 +214,7 @@ export function KioskScreen() {
 
         {/* Camera flip */}
         <View style={styles.bottomRow}>
+          {lightButton}
           <TouchableOpacity
             style={styles.flipBtn}
             onPress={() => setFacing(f => (f === 'front' ? 'back' : 'front'))}
@@ -491,10 +490,15 @@ const styles = StyleSheet.create({
   br: { bottom: 0, right: 0, borderBottomWidth: 5, borderRightWidth: 5, borderBottomRightRadius: 6 },
 
   bottomRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
     alignItems: 'center',
     paddingBottom: 24,
   },
   flipBtn: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dark tokens of src/theme/colors.ts. -->
+<resources>
+  <color name="attend_widget_surface">#151E2E</color>
+  <color name="attend_widget_text_primary">#F2F6FB</color>
+  <color name="attend_widget_text_secondary">#B4C1D4</color>
+  <color name="attend_widget_accent">#FF667D</color>
+  <color name="attend_widget_track">#27344A</color>
+</resources>

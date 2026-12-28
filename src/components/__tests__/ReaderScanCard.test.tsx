@@ -33,7 +33,7 @@ jest.mock('@react-native-community/datetimepicker', () => ({
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn() }));
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: 'Ionicons' }));
 
 import { ReaderScanCard } from '../ReaderScanCard';
 import { ReaderScanRow } from '../ReaderScanRow';

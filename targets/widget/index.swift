@@ -6,5 +6,7 @@ struct AttendWidgetBundle: WidgetBundle {
     var body: some Widget {
         AttendLiveActivity()
         TicketLiveActivity()
+        CheckInWidget()
+        TicketWidget()
     }
 }

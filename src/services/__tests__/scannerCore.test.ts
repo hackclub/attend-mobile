@@ -8,6 +8,7 @@ import {
   resultFromResponse,
   savedResult,
   scannableContexts,
+  selectedContextAfterRefresh,
 } from '../scannerCore';
 
 function participant(overrides: Partial<Participant> = {}): Participant {
@@ -74,7 +75,47 @@ describe('parseQRCode', () => {
   });
 });
 
+describe('selectedContextAfterRefresh', () => {
+  const other: ScanContext = { ...context, id: 'ctx-other', name: 'Other' };
+
+  it('selects the only context an event has, since there is nothing to pick between', () => {
+    expect(selectedContextAfterRefresh([context], [context], null)).toBe(context.id);
+    expect(selectedContextAfterRefresh([context], [context], 'removed')).toBe(context.id);
+  });
+
+  it('preselects nothing when the event has several contexts, even if one is offered', () => {
+    expect(selectedContextAfterRefresh([context, other], [context, other], null)).toBeNull();
+    expect(selectedContextAfterRefresh([context, other], [context], null)).toBeNull();
+  });
+
+  it('keeps the choice staff made while it is still offered', () => {
+    expect(selectedContextAfterRefresh([context, other], [context, other], other.id)).toBe(other.id);
+    expect(selectedContextAfterRefresh([context, other], [context], other.id)).toBeNull();
+  });
+
+  it('honors an explicit kiosk lock without falling back to another context', () => {
+    expect(selectedContextAfterRefresh([context], [context], null, context.id)).toBe(context.id);
+    expect(selectedContextAfterRefresh([context], [context], context.id, 'removed')).toBeNull();
+  });
+});
+
 describe('SameCodeGate', () => {
+  it('keeps a visible code suppressed through a slow response without consuming the next code', () => {
+    const gate = new SameCodeGate(3000);
+    expect(gate.accept('a', 1000)).toBe(true);
+    gate.observeWhileBusy('a', 4500);
+    gate.observeWhileBusy('b', 4600);
+    expect(gate.accept('a', 4700)).toBe(false);
+    expect(gate.accept('b', 4701)).toBe(true);
+  });
+
+  it('does not extend suppression for an absent code while another is visible', () => {
+    const gate = new SameCodeGate(3000);
+    gate.accept('a', 1000);
+    gate.observeWhileBusy('b', 3900);
+    expect(gate.accept('a', 4000)).toBe(true);
+  });
+
   it('suppresses the same camera frame but accepts a different attendee immediately', () => {
     const gate = new SameCodeGate(3000);
 

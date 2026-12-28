@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useAppActions, useParticipantList, useSyncState } from '../context/AppContext';
+import { useValueWhileFocused } from '../hooks/useValueWhileFocused';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useEventScanContexts } from '../hooks/useEventScanContexts';
 import { computeEventStats, formatPercent } from '../services/eventStats';
@@ -73,7 +74,11 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NavigationProp>();
-  const { state, refreshParticipants, startLiveActivity, stopLiveActivity } = useApp();
+  const { refreshParticipants, startLiveActivity, stopLiveActivity } = useAppActions();
+  // Check-in figures are recounted when this tab is on screen, not behind
+  // the scanner on every scan.
+  const participants = useValueWhileFocused(useParticipantList());
+  const sync = useSyncState();
   const {
     roleLabel,
     roleSummary,
@@ -94,8 +99,8 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
     && (!canViewParticipantRecords || !canViewParticipantPii);
 
   const stats = useMemo(
-    () => computeEventStats(state.participants, contexts),
-    [state.participants, contexts]
+    () => computeEventStats(participants, contexts),
+    [participants, contexts]
   );
 
   useEffect(() => {
@@ -256,7 +261,7 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
       <ProgressBar fraction={stats.checkedInFraction} color={colors.green} />
       {stats.total === 0 ? (
         <Text style={styles.emptyStat}>
-          {state.sync.isSyncing ? 'Loading participants…' : 'No participants yet.'}
+          {sync.isSyncing ? 'Loading participants…' : 'No participants yet.'}
         </Text>
       ) : null}
 
@@ -337,11 +342,11 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
           passView
         )}
 
-        {state.sync.pendingScans > 0 && (
+        {sync.pendingScans > 0 && (
           <View style={styles.syncBanner}>
             <Ionicons name="cloud-upload-outline" size={18} color={colors.white} />
             <Text style={styles.syncText}>
-              {state.sync.pendingScans} scan{state.sync.pendingScans !== 1 ? 's' : ''} waiting to sync
+              {sync.pendingScans} scan{sync.pendingScans !== 1 ? 's' : ''} waiting to sync
             </Text>
           </View>
         )}

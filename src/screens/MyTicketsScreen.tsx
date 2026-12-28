@@ -15,9 +15,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useAppActions, useAuthState } from '../context/AppContext';
 import { api } from '../services/api';
+import { publishTicketsToWidgets } from '../services/widgets';
 import { VersionFooter } from '../components/VersionFooter';
 import { useTheme, useThemedStyles, type Theme, type ThemeColors } from '../theme';
 import type { RootStackParamList, Ticket } from '../types';
@@ -47,15 +48,21 @@ export function MyTicketsScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NavigationProp>();
-  const { state, logout } = useApp();
+  const { logout } = useAppActions();
+  const { user } = useAuthState();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  const userId = user?.id;
   const loadTickets = useCallback(async () => {
     try {
       const fresh = await api.getMyTickets();
       setTickets(fresh);
+      // The ticket widget's only source: it never fetches for itself. Named
+      // for whoever asked, so an answer that outlives their session is not
+      // filed under the next person's.
+      if (userId) publishTicketsToWidgets(fresh, userId);
     } catch (error) {
       // Keep whatever we already have on screen; a transient error shouldn't
       // wipe the list.
@@ -63,7 +70,7 @@ export function MyTicketsScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     loadTickets();
@@ -195,7 +202,7 @@ export function MyTicketsScreen() {
           <View>
             <Text style={styles.headerTitle}>Hack Club Attend</Text>
             <Text style={styles.headerSubtitle}>
-              {state.auth.user?.name || state.auth.user?.email}
+              {user?.name || user?.email}
             </Text>
           </View>
         </View>

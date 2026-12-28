@@ -14,11 +14,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useParticipants } from '../hooks/useParticipants';
 import { useParticipantViews } from '../hooks/useParticipantViews';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { useValueWhileFocused } from '../hooks/useValueWhileFocused';
 import { ParticipantRow } from '../components/ParticipantRow';
 import { SplitView } from '../components/SplitView';
 import { FilterSheet } from '../components/FilterSheet';
@@ -42,6 +43,9 @@ import type { RootStackParamList, Participant, ScanContext } from '../types';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
+const participantKey = (item: Participant, index: number) =>
+  item.participant_id || item.participant_event_id || `item-${index}`;
+
 export function SearchScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -49,16 +53,19 @@ export function SearchScreen() {
   const { useSplitView } = useResponsiveLayout();
   const { canViewParticipantRecords, roleLabel } = useEventAccess();
   const {
-    search,
+    searchSoon,
     clearSearch,
     searchQuery,
     searchResults,
     isSearching,
     currentEvent,
-    activeParticipants,
+    activeParticipants: liveActiveParticipants,
     isRefreshing,
     refresh,
   } = useParticipants();
+  // The roster changes with every scan, and this tab stays mounted behind the
+  // scanner. Filtering, sorting and counting it waits until the tab is shown.
+  const activeParticipants = useValueWhileFocused(liveActiveParticipants);
   const {
     rules,
     setRules,
@@ -102,14 +109,15 @@ export function SearchScreen() {
     loadContexts();
   }, [currentEvent?.id]);
 
+  // The field follows every keystroke; the request waits for a pause.
   const handleSearch = useCallback((text: string) => {
     setInputValue(text);
-    if (text.length >= 2) {
-      search(text);
-    } else if (text.length === 0) {
+    if (text.length === 0) {
       clearSearch();
+    } else {
+      searchSoon(text);
     }
-  }, [search, clearSearch]);
+  }, [searchSoon, clearSearch]);
 
   const handleClear = useCallback(() => {
     setInputValue('');
@@ -117,13 +125,22 @@ export function SearchScreen() {
     Keyboard.dismiss();
   }, [clearSearch]);
 
-  const handleParticipantPress = (participant: Participant) => {
+  const handleParticipantPress = useCallback((participant: Participant) => {
     if (useSplitView) {
       setSelectedParticipant(participant);
     } else {
       navigation.navigate('ParticipantDetail', { participant });
     }
-  };
+  }, [useSplitView, navigation]);
+
+  const selectedId = useSplitView ? selectedParticipant?.participant_event_id ?? null : null;
+  const renderParticipant = useCallback(({ item }: { item: Participant }) => (
+    <ParticipantRow
+      participant={item}
+      onPress={handleParticipantPress}
+      selected={selectedId !== null && selectedId === item.participant_event_id}
+    />
+  ), [handleParticipantPress, selectedId]);
 
   // Browsing shows only people who are still attending. Server search results
   // can still surface withdrawn registrations, which the row flags with a badge.
@@ -310,14 +327,13 @@ export function SearchScreen() {
 
       <FlatList
         data={filteredParticipants}
-        renderItem={({ item }) => (
-          <ParticipantRow
-            participant={item}
-            onPress={() => handleParticipantPress(item)}
-            selected={useSplitView && selectedParticipant?.participant_event_id === item.participant_event_id}
-          />
-        )}
-        keyExtractor={(item, index) => item.participant_id || item.participant_event_id || `item-${index}`}
+        renderItem={renderParticipant}
+        keyExtractor={participantKey}
+        extraData={selectedId}
+        // A roster runs to hundreds of rows: mount a screenful, and keep five
+        // screens' worth around the viewport rather than the default ten.
+        initialNumToRender={12}
+        windowSize={11}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl

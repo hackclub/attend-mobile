@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light tokens of src/theme/colors.ts. values-night holds the dark ones. -->
+<resources>
+  <!-- surface -->
+  <color name="attend_widget_surface">#FFFFFF</color>
+  <!-- text.primary -->
+  <color name="attend_widget_text_primary">#0F172A</color>
+  <!-- text.secondary -->
+  <color name="attend_widget_text_secondary">#475569</color>
+  <!-- text.accent: Hack Club red used as type or an icon -->
+  <color name="attend_widget_accent">#EC3750</color>
+  <!-- gray[200] -->
+  <color name="attend_widget_track">#E2E8F0</color>
+  <!-- green, as a fill: the same in both schemes -->
+  <color name="attend_widget_green">#33D6A6</color>
+  <!-- gray[900], the mark on the green fill (DESIGN.md outcome-scanned) -->
+  <color name="attend_widget_on_green">#0F172A</color>
+</resources>

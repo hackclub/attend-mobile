@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_PUBLIC_API_URL: https://attend.hackclub.com
+  EXPO_PUBLIC_OAUTH_CLIENT_ID: aaa422633e9a7df85892eb2ba84f02d9
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+
+jobs:
+  checks:
+    name: JS checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
+      - name: Check versions against the installed Expo SDK
+        # Use the SDK's bundled compatibility table for a reproducible check.
+        env:
+          EXPO_OFFLINE: '1'
+        run: npx --no-install expo install --check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --runInBand
+      - name: Export iOS and Android
+        run: npx --no-install expo export --platform ios --platform android
+      - name: Report Hermes bundle sizes
+        run: node .github/report-bundles.cjs
+      - name: Expo Doctor
+        # The installed SDK dependencies currently fail the compatibility check.
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npx --yes expo-doctor@1.21.9

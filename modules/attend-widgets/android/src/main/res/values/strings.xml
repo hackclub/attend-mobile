@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Check-in widget (staff) -->
+  <string name="attend_widget_check_in_label">Check-in</string>
+  <string name="attend_widget_check_in_description">Checked-in count for your event. Tap to open the scanner.</string>
+  <string name="attend_widget_check_in_counts">%1$d of %2$d checked in</string>
+  <!-- Shown when Attend holds no widget data: signed out, or never opened. -->
+  <string name="attend_widget_check_in_signed_out">Sign in to Attend to see check-in</string>
+  <!-- Only if the app sent a check-in state without its own message. -->
+  <string name="attend_widget_check_in_empty">Open Attend to pick an event</string>
+
+  <!-- My ticket widget (participants) -->
+  <string name="attend_widget_ticket_label">My ticket</string>
+  <string name="attend_widget_ticket_description">Your next event and whether you are checked in.</string>
+  <!-- Shown when Attend holds no ticket data: signed out, or tickets not opened yet. -->
+  <string name="attend_widget_ticket_signed_out">Open Attend to see your ticket</string>
+  <!-- Only if the app sent a ticket list without its own message. -->
+  <string name="attend_widget_ticket_empty">No upcoming tickets</string>
+
+  <!-- When the numbers on a widget were last updated. They are a snapshot, never live. -->
+  <string name="attend_widget_as_of">As of %1$s</string>
+
+  <!-- Sample content for the widget picker. -->
+  <string name="attend_widget_preview_event">Your event</string>
+  <string name="attend_widget_preview_counts">42 of 150 checked in</string>
+  <string name="attend_widget_preview_as_of">As of 14 Mar, 14:32</string>
+  <string name="attend_widget_preview_ticket_details">Sat 14 Mar · Venue</string>
+  <string name="attend_widget_preview_ticket_status">Not checked in yet</string>
+</resources>

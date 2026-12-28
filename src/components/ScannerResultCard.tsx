@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ParticipantAvatar } from './ParticipantAvatar';
 import { safetyAlerts } from '../services/safetyAlerts';
 import type { ScannerOutcome, ScannerResult } from '../services/scannerCore';

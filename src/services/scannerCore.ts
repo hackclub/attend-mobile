@@ -119,6 +119,23 @@ export function scannableContexts(contexts: ScanContext[]): ScanContext[] {
   return bySchedule(today.length > 0 ? today : contexts);
 }
 
+// Which context is selected once a fresh list arrives. A kiosk keeps its
+// explicit lock or nothing. Otherwise the operator's choice survives while it
+// is still offered. Nothing is preselected: staff pick where they are scanning
+// people in. An event with a single context has nothing to pick between.
+export function selectedContextAfterRefresh(
+  allContexts: ScanContext[],
+  contexts: ScanContext[],
+  current: string | null,
+  lockedContextId?: string
+): string | null {
+  if (lockedContextId) {
+    return contexts.some(context => context.id === lockedContextId) ? lockedContextId : null;
+  }
+  if (current && contexts.some(context => context.id === current)) return current;
+  return allContexts.length === 1 ? allContexts[0].id : null;
+}
+
 export class SameCodeGate {
   private lastCode: string | null = null;
   private lastSeenAt = 0;
@@ -135,6 +152,12 @@ export class SameCodeGate {
     const wasAbsentLongEnough = now - this.lastSeenAt >= this.suppressionMs;
     this.lastSeenAt = now;
     return wasAbsentLongEnough;
+  }
+
+  // Busy frames must keep the current ticket suppressed without consuming
+  // a different attendee's first scan while the request is in flight.
+  observeWhileBusy(code: string, now = Date.now()): void {
+    if (code === this.lastCode) this.lastSeenAt = now;
   }
 
   reset(): void {

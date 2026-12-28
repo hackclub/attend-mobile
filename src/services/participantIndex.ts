@@ -81,25 +81,28 @@ export function mergeParticipants(
   return [...byRegistration.values()];
 }
 
+// A confirmation replaces the roster after just one lookup. Walk it once on
+// demand instead of rebuilding three maps during every confirmation render.
+// Reverse order preserves the previous maps' last-write-wins behavior.
 export class ParticipantIndex {
-  private readonly byIdentifier = new Map<string, Participant>();
-  private readonly byNfcToken = new Map<string, Participant>();
-
-  constructor(participants: Participant[]) {
-    for (const participant of participants) {
-      this.byIdentifier.set(participant.participant_id, participant);
-      this.byIdentifier.set(participant.participant_event_id, participant);
-      if (participant.nfc_badge_token) {
-        this.byNfcToken.set(participant.nfc_badge_token, participant);
-      }
-    }
-  }
+  constructor(private readonly participants: Participant[]) {}
 
   find(identifier: string): Participant | undefined {
-    return this.byIdentifier.get(identifier);
+    for (let i = this.participants.length - 1; i >= 0; i--) {
+      const participant = this.participants[i];
+      if (participant.participant_id === identifier || participant.participant_event_id === identifier) {
+        return participant;
+      }
+    }
+    return undefined;
   }
 
   findByNfcToken(token: string): Participant | undefined {
-    return this.byNfcToken.get(token);
+    if (!token) return undefined;
+    for (let i = this.participants.length - 1; i >= 0; i--) {
+      const participant = this.participants[i];
+      if (participant.nfc_badge_token === token) return participant;
+    }
+    return undefined;
   }
 }

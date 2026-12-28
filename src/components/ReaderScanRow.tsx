@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ParticipantAvatar } from './ParticipantAvatar';
 import { formatClock, personName, standingDisplay } from './ReaderScanCard';
 import { scanMethodLabel, type ReaderScan, type ScanStanding } from '../services/readerFeed';

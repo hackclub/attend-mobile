@@ -14,9 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTabBarInset } from '../hooks/useTabBarInset';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ApiError, api } from '../services/api';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useTheme, useThemedStyles, type Theme, type ThemeColors } from '../theme';
 import { FilterChip, ScreenHeader, SearchField, makeCardSurface } from '../components/ui';
@@ -244,7 +244,7 @@ export function TravelCalendarScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NavigationProp>();
-  const { state } = useApp();
+  const currentEvent = useCurrentEvent();
   const { canViewParticipantRecords } = useEventAccess();
   const tabBarHeight = useTabBarInset();
   const [data, setData] = useState<TravelCalendarData | null>(null);
@@ -257,7 +257,7 @@ export function TravelCalendarScreen() {
   const [modeFilter, setModeFilter] = useState<TravelMode | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isOpeningId, setIsOpeningId] = useState<string | null>(null);
-  const eventId = state.currentEvent?.id ?? null;
+  const eventId = currentEvent?.id ?? null;
   const requestSeq = useRef(0);
 
   const fetchData = useCallback(async (silent = false) => {
@@ -385,7 +385,7 @@ export function TravelCalendarScreen() {
     ];
   }, [data]);
 
-  if (!state.currentEvent) {
+  if (!currentEvent) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <View style={styles.centered}>
@@ -401,7 +401,7 @@ export function TravelCalendarScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScreenHeader
         title="Travel"
-        subtitle={state.currentEvent.name}
+        subtitle={currentEvent.name}
         right={data?.eventTimezone ? (
           <View style={styles.tzBadge}>
             <Ionicons name="time-outline" size={13} color={colors.gray[600]} />

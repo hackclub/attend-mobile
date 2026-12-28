@@ -22,7 +22,7 @@ jest.mock('react-native', () => ({
   useColorScheme: () => 'light',
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn() }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: 'Ionicons' }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
 jest.mock('../../services/api', () => ({ api: {} }));
 jest.mock('../../hooks/useNFC', () => ({ useNFC: () => ({ isSupported: false }) }));
@@ -30,10 +30,9 @@ jest.mock('../../hooks/useEventAccess', () => ({
   useEventAccess: () => ({ canViewParticipantRecords: true, canViewParticipantPii: true }),
 }));
 jest.mock('../../context/AppContext', () => ({
-  useApp: () => ({
-    state: { auth: { user: null }, currentEvent: null },
-    updateParticipant: jest.fn(),
-  }),
+  useAppActions: () => ({ updateParticipant: jest.fn() }),
+  useAuthState: () => ({ user: null }),
+  useCurrentEvent: () => null,
 }));
 
 import { ParticipantDetailContent } from '../ParticipantDetailContent';

@@ -146,7 +146,8 @@ describe('useReaderParticipants', () => {
     await advance(0);
 
     expect(refreshParticipants).toHaveBeenCalledTimes(1);
-    expect(mockApp.updateParticipant).toHaveBeenCalledWith(fresh);
+    // Named for the event it was loaded for, so it cannot join another's roster.
+    expect(mockApp.updateParticipant).toHaveBeenCalledWith(fresh, 'evt-1');
   });
 
   it('asks nothing for a scan Attend called a repeat, of someone the roster lists', async () => {

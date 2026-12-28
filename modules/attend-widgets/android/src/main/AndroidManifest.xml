@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!--
+      Merged into the app's manifest, so the widgets need no config plugin and
+      no app.json entry. Only the system sends these broadcasts, which it may
+      do to a receiver that is not exported.
+    -->
+    <receiver
+      android:name="expo.modules.attendwidgets.CheckInWidgetProvider"
+      android:exported="false"
+      android:label="@string/attend_widget_check_in_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/attend_widget_check_in_info" />
+    </receiver>
+
+    <receiver
+      android:name="expo.modules.attendwidgets.TicketWidgetProvider"
+      android:exported="false"
+      android:label="@string/attend_widget_ticket_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/attend_widget_ticket_info" />
+    </receiver>
+  </application>
+</manifest>

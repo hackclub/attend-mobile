@@ -12,10 +12,10 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { useApp } from '../context/AppContext';
+import { useAppActions, useEvents } from '../context/AppContext';
 import { api } from '../services/api';
 import {
   Button,
@@ -45,7 +45,8 @@ export function IncidentReportScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<Nav>();
-  const { state, selectEvent } = useApp();
+  const { selectEvent } = useAppActions();
+  const myEvents = useEvents();
 
   const [options, setOptions] = useState<IncidentReportOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -211,7 +212,7 @@ export function IncidentReportScreen() {
   // An organizer is better served by their event's incident log, which files
   // S0 and S1 incidents with HQ, with the same people notified.
   const openEventLog = async (eventId: string) => {
-    const target = state.events.find(e => e.id === eventId);
+    const target = myEvents.find(e => e.id === eventId);
     if (!target) return;
     await selectEvent(target);
     navigation.replace('IncidentForm', {});
@@ -237,7 +238,7 @@ export function IncidentReportScreen() {
   }
 
   const levelOptions = options.levels.map(l => ({ value: l.value, label: l.label }));
-  const linkableOrganizerEvents = options.organizer_events.filter(e => state.events.some(se => se.id === e.id));
+  const linkableOrganizerEvents = options.organizer_events.filter(e => myEvents.some(se => se.id === e.id));
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

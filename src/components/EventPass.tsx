@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { HackClubFlag } from './HackClubFlag';
 import { useEventPassColor } from '../hooks/useEventPassColor';
 import { passColorsFor, WALLET_PASS_RED } from '../services/eventPassColors';

@@ -102,7 +102,7 @@ export function useReaderParticipants({ eventId, scans, visible, active }: Reade
           if (!fresh) {
             unlisted.push(registration);
           } else if (!sameRecord(findRef.current(scan), fresh)) {
-            updateParticipant(fresh);
+            updateParticipant(fresh, forEvent);
           }
         }
 

@@ -14,8 +14,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useAppActions, useAuthState, useCurrentEvent, useEvents, useSyncState } from '../context/AppContext';
 import { useTabBarInset, useTopTabBarInset } from '../hooks/useTabBarInset';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { SplitView } from '../components/SplitView';
@@ -91,17 +91,23 @@ export function EventListScreen() {
   // Wide enough for two panes: the stack as a sidebar, the event home beside it.
   const { useSplitView: isSplit } = useResponsiveLayout();
   const navigation = useNavigation<NavigationProp>();
-  const { state, selectEvent, setEvents: setContextEvents, logout } = useApp();
+  // Each part on its own, and not the roster: this tab stays mounted behind
+  // the scanner, and must not render again for every scan.
+  const { selectEvent, setEvents: setContextEvents, logout } = useAppActions();
+  const { user } = useAuthState();
+  const { pendingScans } = useSyncState();
+  const currentEvent = useCurrentEvent();
+  const contextEvents = useEvents();
 
-  const [events, setEvents] = useState<Event[]>(state.events);
+  const [events, setEvents] = useState<Event[]>(contextEvents);
   const [searchQuery, setSearchQuery] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [mode, setMode] = useState<Mode>(state.currentEvent ? 'home' : 'picker');
+  const [mode, setMode] = useState<Mode>(currentEvent ? 'home' : 'picker');
   const [transition, setTransition] = useState<Transition | null>(null);
 
   // 0 with the stack showing, 1 with the event home showing.
-  const [progress] = useState(() => new Animated.Value(state.currentEvent ? 1 : 0));
+  const [progress] = useState(() => new Animated.Value(currentEvent ? 1 : 0));
   const rootRef = useRef<ViewHandle>(null);
   const homePassRef = useRef<ViewHandle>(null);
   const pickerScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -126,14 +132,14 @@ export function EventListScreen() {
   }, []);
 
   useEffect(() => {
-    if (!state.currentEvent && mode === 'home' && !transition) {
+    if (!currentEvent && mode === 'home' && !transition) {
       setMode('picker');
       progress.setValue(0);
-    } else if (state.currentEvent && mode === 'picker' && !transition && !hasNavigated.current) {
+    } else if (currentEvent && mode === 'picker' && !transition && !hasNavigated.current) {
       setMode('home');
       progress.setValue(1);
     }
-  }, [state.currentEvent, mode, transition, progress]);
+  }, [currentEvent, mode, transition, progress]);
 
   const loadEvents = useCallback(async () => {
     const cacheGeneration = syncService.getCacheGeneration();
@@ -172,7 +178,7 @@ export function EventListScreen() {
   const handleLogout = () => {
     // Signing out deletes scans saved while offline: they'd otherwise go out
     // under whoever signs in next.
-    const waiting = state.sync.pendingScans;
+    const waiting = pendingScans;
     const message = waiting > 0
       ? `${waiting} scan${waiting === 1 ? " hasn't" : "s haven't"} been sent yet. Signing out deletes ${waiting === 1 ? 'it' : 'them'}. Connect to the internet first to send ${waiting === 1 ? 'it' : 'them'}.`
       : 'Are you sure you want to sign out?';
@@ -244,9 +250,9 @@ export function EventListScreen() {
   };
 
   const showAllEvents = async () => {
-    if (transition || !state.currentEvent) return;
+    if (transition || !currentEvent) return;
     hasNavigated.current = true;
-    const eventId = state.currentEvent.id;
+    const eventId = currentEvent.id;
     const index = visibleEvents.findIndex((event) => event.id === eventId);
     let contentY = index === -1 ? null : slotContentY(eventId);
 
@@ -355,10 +361,10 @@ export function EventListScreen() {
     <Animated.View collapsable={false} style={{ opacity: pickerFade }}>
       <ScreenHeader
         title="Events"
-        subtitle={state.auth.user?.name || state.auth.user?.email}
+        subtitle={user?.name || user?.email}
         right={
           <View style={styles.headerActions}>
-            {state.auth.user?.is_participant && (
+            {user?.is_participant && (
               <TouchableOpacity
                 onPress={() => navigation.getParent()?.navigate('ParticipantMain' as never)}
                 style={ui.headerAction}
@@ -374,10 +380,10 @@ export function EventListScreen() {
         }
       />
 
-      {state.sync.pendingScans > 0 && (
+      {pendingScans > 0 && (
         <View style={styles.syncBanner}>
           <Text style={styles.syncText}>
-            {state.sync.pendingScans} scan{state.sync.pendingScans !== 1 ? 's' : ''} pending sync
+            {pendingScans} scan{pendingScans !== 1 ? 's' : ''} pending sync
           </Text>
         </View>
       )}
@@ -394,7 +400,7 @@ export function EventListScreen() {
       onLayout={(e) => { stackOffset.current = e.nativeEvent.layout.y; }}
     >
       {visibleEvents.map((event, index) => {
-        const selected = state.currentEvent?.id === event.id;
+        const selected = currentEvent?.id === event.id;
         return (
           <Animated.View
             key={event.id}
@@ -444,11 +450,11 @@ export function EventListScreen() {
         <SplitView
           sidebarWidth={380}
           sidebar={stackList}
-          detail={state.currentEvent ? (
+          detail={currentEvent ? (
             <EventHome
               // A fresh home per event, so switching starts it at the top.
-              key={state.currentEvent.id}
-              event={state.currentEvent}
+              key={currentEvent.id}
+              event={currentEvent}
               topInset={topInset}
               bottomInset={tabBarInset}
               wide
@@ -479,7 +485,7 @@ export function EventListScreen() {
         {stackList}
       </View>
 
-      {mode === 'home' && state.currentEvent ? (
+      {mode === 'home' && currentEvent ? (
         <Animated.View
           collapsable={false}
           style={[StyleSheet.absoluteFill, { opacity: fadeIn, transform: [{ translateY: homeShift }] }]}
@@ -487,7 +493,7 @@ export function EventListScreen() {
         >
           <EventHome
             ref={homePassRef}
-            event={state.currentEvent}
+            event={currentEvent}
             hidePass={!!transition}
             topInset={topInset}
             bottomInset={tabBarInset}

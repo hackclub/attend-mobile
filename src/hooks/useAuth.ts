@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
-import { useApp } from '../context/AppContext';
+import { useAppActions, useAuthState } from '../context/AppContext';
 
 export function useAuth() {
-  const { state, login, devLogin, logout } = useApp();
+  const { login, devLogin, logout } = useAppActions();
+  const auth = useAuthState();
 
   const handleLogin = useCallback(async () => {
     return await login();
@@ -13,9 +14,9 @@ export function useAuth() {
   }, [logout]);
 
   return {
-    isAuthenticated: state.auth.isAuthenticated,
-    isLoading: state.auth.isLoading,
-    user: state.auth.user,
+    isAuthenticated: auth.isAuthenticated,
+    isLoading: auth.isLoading,
+    user: auth.user,
     login: handleLogin,
     devLogin,
     logout: handleLogout,

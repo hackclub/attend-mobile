@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.hackclub.attend'
+version = '1.0.0'
+
+// A module that only ever lives in this repository: nothing to publish.
+expoModule {
+  canBePublished false
+}
+
+android {
+  // Not the app's own namespace (com.hackclub.attend): two modules may not
+  // share one, and this is where this module's R class is generated.
+  namespace "expo.modules.attendwidgets"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

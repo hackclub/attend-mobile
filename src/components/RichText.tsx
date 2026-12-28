@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Linking, Modal, StyleSheet, Text, TouchableOpacity, View, type TextStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { parseHtml, type Block, type Inline } from '../services/richText';
 import { Button, TextField } from './forms';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';

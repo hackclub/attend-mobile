@@ -11,13 +11,13 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { useTheme, useThemedStyles, type Theme, type ThemeColors } from '../theme';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { useBiometric } from '../hooks/useBiometric';
 import type { RootStackParamList } from '../types';
 
@@ -31,7 +31,7 @@ export function KioskSetupScreen() {
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<KioskSetupRoute>();
-  const { state } = useApp();
+  const currentEvent = useCurrentEvent();
   const { isAvailable: biometricAvailable, biometricType } = useBiometric();
 
   const [step, setStep] = useState<'enter' | 'confirm'>('enter');
@@ -88,7 +88,7 @@ export function KioskSetupScreen() {
   };
 
   const handleStartPress = () => {
-    if (!state.currentEvent) {
+    if (!currentEvent) {
       Alert.alert('No event selected', 'Pick an event before starting kiosk mode.');
       return;
     }

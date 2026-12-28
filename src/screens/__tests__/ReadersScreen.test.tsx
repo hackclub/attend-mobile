@@ -27,7 +27,7 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   DateTimePickerAndroid: {},
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn() }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: 'Ionicons' }));
 
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const mockClock = { foreground: true };

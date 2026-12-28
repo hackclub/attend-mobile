@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/attend_widget_surface" />
+    <!-- An ordinary card radius (DESIGN.md). Android 12 and later use the
+         launcher's own radius instead: see drawable-v31. -->
+    <corners android:radius="16dp" />
+</shape>

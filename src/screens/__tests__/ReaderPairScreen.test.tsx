@@ -35,7 +35,7 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   DateTimePickerAndroid: {},
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn() }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: 'Ionicons' }));
 
 const mockCamera: { permission: { granted: boolean } | null } = { permission: { granted: true } };
 const mockRequestPermission = jest.fn();

@@ -25,6 +25,7 @@ web-build/
 .env
 .env.local
 .env.*.local
+.env*.ota-bak
 credentials.json
 credentials/
 *.jks
@@ -49,7 +50,10 @@ yarn-debug.log*
 yarn-error.log*
 *.tsbuildinfo
 coverage/
+.eslintcache
+/src/**/__tests__/
 
 # --- Not needed to build the app ---
+/.github/
 docs/
 screenshots/

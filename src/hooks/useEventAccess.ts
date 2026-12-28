@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import {
   canViewIncidents,
   canViewParticipantPii,
@@ -17,8 +17,7 @@ import { eventRoleDetails } from '../services/eventRoles';
  * moment access turns out not to be there.
  */
 export function useEventAccess() {
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
 
   const subscribe = useCallback(
     (listener: () => void) => forbiddenParticipants.subscribe(listener),

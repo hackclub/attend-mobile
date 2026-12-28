@@ -1,0 +1,24 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-version-updates:
+        patterns: ['*']
+        update-types: [minor, patch]
+      npm-security-updates:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-version-updates:
+        patterns: ['*']
+      actions-security-updates:
+        applies-to: security-updates
+        patterns: ['*']

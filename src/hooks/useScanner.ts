@@ -16,6 +16,7 @@ import {
   retryableFailure,
   savedResult,
   scannableContexts,
+  selectedContextAfterRefresh,
   type ScannerResult,
 } from '../services/scannerCore';
 import { verifySignedTicket, type CheckinCodeMaterial } from '../services/signedTicket';
@@ -74,17 +75,9 @@ export function useScanner(options: {
     const contexts = scannableContexts(allContexts);
     setScanContexts(contexts);
     setContextsEventId(eventId);
-    setSelectedContextId(current => {
-      if (lockedContextId) {
-        return contexts.some(context => context.id === lockedContextId)
-          ? lockedContextId
-          : null;
-      }
-      if (current && contexts.some(context => context.id === current)) return current;
-      // Nothing is preselected: staff pick where they are scanning people in.
-      // An event with a single context has nothing to pick between.
-      return allContexts.length === 1 ? allContexts[0].id : null;
-    });
+    setSelectedContextId(current =>
+      selectedContextAfterRefresh(allContexts, contexts, current, lockedContextId)
+    );
   }, [lockedContextId]);
 
   useEffect(() => {
@@ -386,11 +379,11 @@ export function useScanner(options: {
     data: string,
     source: ScanSource = 'qr'
   ): Promise<ScannerResult | null> => {
-    if (
-      processingRef.current ||
-      !contextsReady ||
-      !codeGateRef.current.accept(data)
-    ) return null;
+    if (processingRef.current) {
+      if (source === 'qr') codeGateRef.current.observeWhileBusy(data);
+      return null;
+    }
+    if (!contextsReady || !codeGateRef.current.accept(data)) return null;
 
     const parsed = parseQRCode(data);
     if (!parsed) {

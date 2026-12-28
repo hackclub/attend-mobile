@@ -28,7 +28,7 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   DateTimePickerAndroid: {},
 }));
 jest.mock('expo-system-ui', () => ({ setBackgroundColorAsync: jest.fn() }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: 'Ionicons' }));
 jest.mock('@sentry/react-native', () => ({ Mask: 'SentryMask' }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: 'QRCode' }));
 jest.mock('expo-keep-awake', () => ({
