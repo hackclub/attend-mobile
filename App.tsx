@@ -125,6 +125,16 @@ const screens = {
     (require('./src/screens/InboxMessageScreen') as typeof import('./src/screens/InboxMessageScreen')).InboxMessageScreen,
   IdCheck: () =>
     (require('./src/screens/IdCheckScreen') as typeof import('./src/screens/IdCheckScreen')).IdCheckScreen,
+  ReaderMonitor: () =>
+    (require('./src/screens/ReaderMonitorScreen') as typeof import('./src/screens/ReaderMonitorScreen')).ReaderMonitorScreen,
+  ReaderSetup: () =>
+    (require('./src/screens/ReaderSetupScreen') as typeof import('./src/screens/ReaderSetupScreen')).ReaderSetupScreen,
+  Readers: () =>
+    (require('./src/screens/ReadersScreen') as typeof import('./src/screens/ReadersScreen')).ReadersScreen,
+  ReaderPair: () =>
+    (require('./src/screens/ReaderPairScreen') as typeof import('./src/screens/ReaderPairScreen')).ReaderPairScreen,
+  ReaderDetail: () =>
+    (require('./src/screens/ReaderDetailScreen') as typeof import('./src/screens/ReaderDetailScreen')).ReaderDetailScreen,
   KioskSetup: () =>
     (require('./src/screens/KioskSetupScreen') as typeof import('./src/screens/KioskSetupScreen')).KioskSetupScreen,
   Kiosk: () =>
@@ -308,6 +318,11 @@ function RootNavigator() {
           <Stack.Screen name="MessagePreview" getComponent={screens.MessagePreview} options={header('Preview & send')} />
           <Stack.Screen name="Inbox" getComponent={screens.Inbox} options={header('Messages')} />
           <Stack.Screen name="InboxMessage" getComponent={screens.InboxMessage} options={header('Message')} />
+          <Stack.Screen name="ReaderMonitor" getComponent={screens.ReaderMonitor} options={header('Reader monitor')} />
+          <Stack.Screen name="ReaderSetup" getComponent={screens.ReaderSetup} options={header('Reader setup')} />
+          <Stack.Screen name="Readers" getComponent={screens.Readers} options={header('Readers')} />
+          <Stack.Screen name="ReaderPair" getComponent={screens.ReaderPair} options={header('Pair a reader')} />
+          <Stack.Screen name="ReaderDetail" getComponent={screens.ReaderDetail} options={header('Reader')} />
           {user?.global_admin ? (
             <Stack.Screen
               name="IdCheck"
