@@ -48,7 +48,9 @@ const mockReaders: {
 const mockUseReaders = jest.fn((_options: unknown) => mockReaders);
 jest.mock('../../hooks/useReaders', () => ({ useReaders: (options: unknown) => mockUseReaders(options) }));
 
-const mockApp: { event: { id: string; name: string; role?: string } | null } = { event: null };
+const mockApp: { event: { id: string; name: string; role?: string; can_manage_readers?: boolean } | null } = {
+  event: null,
+};
 jest.mock('../../context/AppContext', () => ({
   useApp: () => ({ state: { currentEvent: mockApp.event } }),
 }));
@@ -233,6 +235,27 @@ describe('ReadersScreen', () => {
     expect(shown).toContain('Attend didn’t find a list of readers for this event.');
     expect(shown).toContain('a reader set up with a token still works');
     expect(shown).not.toContain('No readers paired yet');
+  });
+
+  it('doesn’t blame an Attend that does manage readers when the event isn’t found', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: true };
+    mockReaders.error = httpError(404, 'Not Found');
+
+    const shown = texts(await renderScreen()).join(' ');
+
+    expect(shown).toContain('Attend didn’t find Parthenon.');
+    expect(shown).not.toContain('may not manage readers yet');
+    expect(shown).not.toContain('No readers paired yet');
+  });
+
+  it('goes by Attend’s answer on who may pair a reader, whatever the role is called', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'read_only', can_manage_readers: true };
+    expect(texts(await renderScreen())).toContain('Pair a reader');
+
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: false };
+    const shown = texts(await renderScreen());
+    expect(shown).not.toContain('Pair a reader');
+    expect(shown).toContain('Your role on this event can see its readers but not change them.');
   });
 
   it('shows Attend’s refusal for a role that can’t list readers', async () => {

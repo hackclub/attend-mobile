@@ -1,5 +1,7 @@
 import {
   PAIRING_CODE_ALPHABET,
+  alreadyPaired,
+  canRefusePairing,
   formatPairingCode,
   formatTimeLeft,
   isPairingCode,
@@ -110,5 +112,63 @@ describe('formatTimeLeft', () => {
     expect(formatTimeLeft(0.4)).toBe('1 s');
     expect(formatTimeLeft(0)).toBe('no time');
     expect(formatTimeLeft(-5)).toBe('no time');
+  });
+});
+
+describe('canRefusePairing', () => {
+  it('is true of a lookup that lists readers already paired, even none', () => {
+    expect(canRefusePairing({ already_paired: [] })).toBe(true);
+    expect(
+      canRefusePairing({
+        already_paired: [{ id: 'r-1', name: 'Front door', event_id: 'evt-1', event_name: 'Parthenon' }],
+      })
+    ).toBe(true);
+  });
+
+  it('is false of a lookup from an Attend that doesn’t refuse codes', () => {
+    expect(canRefusePairing({})).toBe(false);
+    expect(canRefusePairing({ already_paired: undefined })).toBe(false);
+    expect(canRefusePairing({ already_paired: null as never })).toBe(false);
+  });
+});
+
+describe('alreadyPaired', () => {
+  const here = { id: 'r-1', name: 'Front door', event_id: 'evt-1', event_name: 'Parthenon' };
+  const elsewhere = { id: 'r-2', name: 'Side door', event_id: 'evt-2', event_name: 'Athena' };
+
+  it('is null when Attend names no reader with the same serial, or doesn’t say', () => {
+    expect(alreadyPaired({ already_paired: [] }, 'evt-1')).toBeNull();
+    expect(alreadyPaired({}, 'evt-1')).toBeNull();
+    expect(alreadyPaired({ already_paired: 'yes' as never }, 'evt-1')).toBeNull();
+  });
+
+  it('says where each one is, and which can be opened from this event', () => {
+    expect(alreadyPaired({ already_paired: [here, elsewhere] }, 'evt-1')).toEqual({
+      where: ['Front door at this event', 'Side door at Athena'],
+      here: [{ id: 'r-1', name: 'Front door' }],
+    });
+  });
+
+  it('opens none of them from an event they aren’t paired to', () => {
+    expect(alreadyPaired({ already_paired: [here, elsewhere] }, 'evt-9')).toEqual({
+      where: ['Front door at Parthenon', 'Side door at Athena'],
+      here: [],
+    });
+    expect(alreadyPaired({ already_paired: [here] }, null)?.here).toEqual([]);
+  });
+
+  it('still says a reader is paired when Attend left its name or its event’s out', () => {
+    const bare = { id: 'r-3', name: '  ', event_id: 'evt-3', event_name: '' };
+
+    expect(alreadyPaired({ already_paired: [bare] }, 'evt-1')).toEqual({
+      where: ['An unnamed reader at another event'],
+      here: [],
+    });
+  });
+
+  it('skips an entry that names no reader', () => {
+    const entries = [null, { name: 'Ghost', event_id: 'evt-1', event_name: 'Parthenon' }, here] as never;
+
+    expect(alreadyPaired({ already_paired: entries }, 'evt-1')?.where).toEqual(['Front door at this event']);
   });
 });

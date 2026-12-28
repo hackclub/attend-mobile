@@ -4,7 +4,15 @@ import renderer, { act } from 'react-test-renderer';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
   .IS_REACT_ACT_ENVIRONMENT = true;
 
+interface AlertButton {
+  text: string;
+  style?: string;
+  onPress?: () => void;
+}
+const mockAlert = jest.fn((_title: string, _message?: string, _buttons?: AlertButton[]) => {});
+
 jest.mock('react-native', () => ({
+  Alert: { alert: (title: string, message?: string, buttons?: AlertButton[]) => mockAlert(title, message, buttons) },
   View: 'View',
   Text: 'Text',
   TextInput: 'TextInput',
@@ -53,7 +61,16 @@ jest.mock('../../hooks/useEventScanContexts', () => ({
 }));
 
 const mockApp: {
-  event: { id: string; name: string; role?: string; can_view_sensitive_data?: boolean } | null;
+  event: {
+    id: string;
+    name: string;
+    role?: string;
+    can_view_sensitive_data?: boolean;
+    can_manage_readers?: boolean;
+    can_show_freedom_waiver_on_readers?: boolean;
+    groups_enabled?: boolean;
+    freedom_waivers_enabled?: boolean;
+  } | null;
   user: { id: string; global_admin?: boolean };
 } = { event: null, user: { id: 'user-1' } };
 jest.mock('../../context/AppContext', () => ({
@@ -68,7 +85,7 @@ jest.mock('../../services/api', () => {
       this.status = status;
     }
   }
-  return { api: { getReaderPairing: jest.fn(), pairReader: jest.fn() }, ApiError };
+  return { api: { getReaderPairing: jest.fn(), pairReader: jest.fn(), denyReaderPairing: jest.fn() }, ApiError };
 });
 
 import { api, ApiError } from '../../services/api';
@@ -76,6 +93,7 @@ import { ReaderPairScreen } from '../ReaderPairScreen';
 
 const getReaderPairing = jest.mocked(api.getReaderPairing);
 const pairReader = jest.mocked(api.pairReader);
+const denyReaderPairing = jest.mocked(api.denyReaderPairing);
 const navigation = { navigate: jest.fn(), goBack: jest.fn() };
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 
@@ -488,7 +506,7 @@ describe('approving', () => {
     expect(field(tree, 'Pairing code').props.value).toBe('');
   });
 
-  it('backs out without pairing when it isn’t the reader in front of them', async () => {
+  it('backs out without pairing on an Attend that can’t refuse a code, asking it nothing', async () => {
     const tree = await renderScreen();
     await findReader(tree);
     await type(tree, 'Reader name', 'Front door');
@@ -496,8 +514,269 @@ describe('approving', () => {
     await press(tree, 'This isn’t the reader in front of me');
 
     expect(pairReader).not.toHaveBeenCalled();
+    expect(denyReaderPairing).not.toHaveBeenCalled();
+    expect(mockAlert).not.toHaveBeenCalled();
     expect(field(tree, 'Pairing code').props.value).toBe('');
     expect(texts(tree)[0]).toBe('Only pair a reader that is in front of you');
+  });
+});
+
+describe('refusing a code that isn’t the reader in front of them', () => {
+  const PAIRING = {
+    user_code: 'KQ7M-2XWP',
+    hardware: 'proxmobil3',
+    serial: 'PM3-0042',
+    firmware_version: null,
+    expires_in: 840,
+    already_paired: [],
+  };
+
+  /** The approval step, on an Attend that refuses codes. */
+  async function atApproval(): Promise<Tree> {
+    getReaderPairing.mockResolvedValue(PAIRING);
+    const tree = await renderScreen();
+    await findReader(tree);
+    await type(tree, 'Reader name', 'Front door');
+    return tree;
+  }
+
+  /** Answers the question the screen asked. */
+  async function answer(text: 'Cancel' | 'Refuse') {
+    const [, , choices] = mockAlert.mock.calls[mockAlert.mock.calls.length - 1];
+    await act(async () => choices?.find(choice => choice.text === text)?.onPress?.());
+  }
+
+  it('asks first, naming the code, and does nothing when the answer is no', async () => {
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+
+    expect(mockAlert.mock.calls[0][0]).toBe('Refuse this pairing?');
+    expect(mockAlert.mock.calls[0][1]).toContain('KQ7M-2XWP');
+    expect(denyReaderPairing).not.toHaveBeenCalled();
+
+    await answer('Cancel');
+
+    expect(denyReaderPairing).not.toHaveBeenCalled();
+    expect(hasButton(tree, 'Pair reader KQ7M-2XWP')).toBe(true);
+  });
+
+  it('refuses the code in Attend, then says it no longer works', async () => {
+    denyReaderPairing.mockResolvedValue(undefined);
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    expect(denyReaderPairing).toHaveBeenCalledTimes(1);
+    expect(denyReaderPairing).toHaveBeenCalledWith('KQ7M2XWP');
+    expect(pairReader).not.toHaveBeenCalled();
+    expect(field(tree, 'Pairing code').props.value).toBe('');
+    expect(texts(tree).join(' ')).toContain(
+      'Refused. The code KQ7M-2XWP no longer works, and the reader that showed it starts over with a new one.'
+    );
+  });
+
+  it('can’t pair the reader while the refusal is on its way', async () => {
+    denyReaderPairing.mockReturnValue(new Promise(() => {}));
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    const pair = button(tree, 'Pair reader KQ7M-2XWP');
+    expect(pair.props.disabled).toBe(true);
+    await act(async () => pair.props.onPress());
+    expect(pairReader).not.toHaveBeenCalled();
+  });
+
+  it('says so, without claiming a refusal, when nothing was waiting with the code any more', async () => {
+    denyReaderPairing.mockRejectedValue(new ApiError('No reader is waiting with that code', 404));
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    const shown = texts(tree).join(' ');
+    expect(shown).toContain('Nothing was waiting with the code KQ7M-2XWP any more');
+    expect(shown).toContain('someone refused or approved it first');
+    expect(shown).not.toContain('Refused. The code');
+    expect(field(tree, 'Pairing code').props.value).toBe('');
+  });
+
+  it('says the code still works when Attend couldn’t be reached, and can try again', async () => {
+    denyReaderPairing.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValue(undefined);
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    let shown = texts(tree).join(' ');
+    expect(shown).toContain('The code KQ7M-2XWP wasn’t refused');
+    expect(shown).toContain('It still works until it runs out, so don’t approve it.');
+    expect(shown).not.toContain('Refused. The code');
+
+    await press(tree, 'Try refusing it again');
+
+    expect(denyReaderPairing).toHaveBeenCalledTimes(2);
+    expect(denyReaderPairing).toHaveBeenLastCalledWith('KQ7M2XWP');
+    shown = texts(tree).join(' ');
+    expect(shown).toContain('Refused. The code KQ7M-2XWP no longer works');
+    expect(shown).not.toContain('wasn’t refused');
+  });
+
+  it('shows Attend’s own words when it won’t let this person refuse', async () => {
+    denyReaderPairing.mockRejectedValue(new ApiError('You can’t manage readers', 403));
+    const tree = await atApproval();
+
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    expect(texts(tree).join(' ')).toContain('You can’t manage readers It still works until it runs out');
+  });
+
+  it('clears what it said about the last code when another is entered', async () => {
+    denyReaderPairing.mockResolvedValue(undefined);
+    const tree = await atApproval();
+    await press(tree, 'This isn’t the reader in front of me');
+    await answer('Refuse');
+
+    await type(tree, 'Pairing code', 'a');
+
+    expect(texts(tree).join(' ')).not.toContain('Refused.');
+  });
+
+  it('asks Attend nothing about a code that has already run out', async () => {
+    const tree = await atApproval();
+    mockClock.now = NOW + 15 * 60 * 1000;
+    await type(tree, 'Reader name', 'Front door 2');
+
+    await press(tree, 'Enter the new code');
+
+    expect(mockAlert).not.toHaveBeenCalled();
+    expect(denyReaderPairing).not.toHaveBeenCalled();
+    expect(field(tree, 'Pairing code').props.value).toBe('');
+  });
+});
+
+describe('a serial that is already paired', () => {
+  const HERE = { id: 'r-7', name: 'Front door', event_id: 'evt-1', event_name: 'Parthenon' };
+  const ELSEWHERE = { id: 'r-8', name: 'Side door', event_id: 'evt-2', event_name: 'Athena' };
+
+  async function found(already: (typeof HERE)[] | undefined): Promise<Tree> {
+    getReaderPairing.mockResolvedValue({
+      user_code: 'KQ7M-2XWP',
+      hardware: 'proxmobil3',
+      serial: 'PM3-0042',
+      firmware_version: null,
+      expires_in: 840,
+      already_paired: already,
+    });
+    const tree = await renderScreen();
+    await findReader(tree);
+    return tree;
+  }
+
+  it('says which reader has it and where, and that the old entry is the one to unpair', async () => {
+    const shown = texts(await found([HERE, ELSEWHERE])).join(' ');
+
+    expect(shown).toContain('Readers reporting this serial are already paired');
+    expect(shown).toContain('Front door at this event, Side door at Athena.');
+    expect(shown).toContain('unpair the old entry afterwards');
+  });
+
+  it('never lets a matching serial stand in for the code on the reader’s screen', async () => {
+    const shown = texts(await found([HERE]));
+
+    expect(shown).toContain('A reader reporting this serial is already paired');
+    expect(shown.join(' ')).toContain(
+      'The serial is whatever the device says, so it doesn’t show this reader is yours.'
+    );
+    // The approval warning still comes first, and still names the code.
+    expect(shown.indexOf('Only approve a reader that is in front of you'))
+      .toBeLessThan(shown.indexOf('A reader reporting this serial is already paired'));
+  });
+
+  it('opens the one paired to this event, and offers no way in to another event’s', async () => {
+    const tree = await found([HERE, ELSEWHERE]);
+
+    expect(hasButton(tree, 'Open Side door')).toBe(false);
+    await press(tree, 'Open Front door');
+
+    expect(navigation.navigate).toHaveBeenCalledWith('ReaderDetail', { readerId: 'r-7' });
+  });
+
+  it('says nothing when Attend names none, or doesn’t say', async () => {
+    expect(texts(await found([])).join(' ')).not.toContain('already paired');
+    await act(async () => mounted?.unmount());
+    mounted = null;
+    expect(texts(await found(undefined)).join(' ')).not.toContain('already paired');
+  });
+});
+
+describe('what the event uses', () => {
+  it('says the reader shows no groups at an event without them, in place of the switch', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: true, groups_enabled: false };
+    const tree = await renderScreen();
+    await findReader(tree);
+    await type(tree, 'Reader name', 'Front door');
+
+    expect(texts(tree).join(' ')).toContain('Parthenon doesn’t use groups');
+    await press(tree, 'Change reader settings');
+
+    expect(toggles(tree, 'Show the person’s groups')).toHaveLength(0);
+    expect(texts(tree)).toContain('Groups are not shown');
+    await press(tree, 'Pair reader KQ7M-2XWP');
+    expect(pairReader.mock.calls[0][1]).not.toHaveProperty('settings');
+  });
+
+  it('keeps the groups switch at an event with groups, and when Attend hasn’t said', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', groups_enabled: true };
+    let tree = await renderScreen();
+    await findReader(tree);
+    await press(tree, 'Change reader settings');
+    expect(toggles(tree, 'Show the person’s groups')).toHaveLength(1);
+
+    await act(async () => mounted?.unmount());
+    mounted = null;
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin' };
+    tree = await renderScreen();
+    await findReader(tree);
+    await press(tree, 'Change reader settings');
+    expect(toggles(tree, 'Show the person’s groups')).toHaveLength(1);
+  });
+
+  it('doesn’t offer the freedom waiver display at an event without freedom waivers, even to a safeguarding lead', async () => {
+    mockApp.event = {
+      id: 'evt-1',
+      name: 'Parthenon',
+      role: 'safeguarding_lead',
+      can_show_freedom_waiver_on_readers: true,
+      freedom_waivers_enabled: false,
+    };
+    const tree = await renderScreen();
+    await findReader(tree);
+    await press(tree, 'Change reader settings');
+
+    expect(toggles(tree, 'Show whether the person has a freedom waiver')).toHaveLength(0);
+    expect(texts(tree)).toContain('Parthenon doesn’t use freedom waivers.');
+  });
+});
+
+describe('what Attend says this person may do', () => {
+  it('offers pairing to a role Attend says can manage readers, whatever the role is called', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'read_only', can_manage_readers: true };
+
+    expect(hasButton(await renderScreen(), 'Find this reader')).toBe(true);
+  });
+
+  it('offers nothing to one Attend says can’t', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: false };
+
+    const tree = await renderScreen();
+
+    expect(hasButton(tree, 'Find this reader')).toBe(false);
+    expect(texts(tree)).toContain('Your role can’t pair readers');
   });
 });
 
@@ -532,6 +811,24 @@ describe('the freedom waiver switch', () => {
     await press(tree, 'Pair reader KQ7M-2XWP');
 
     expect(pairReader.mock.calls[0][1].settings).toEqual({ show_freedom_waiver: true });
+  });
+
+  it('goes by Attend’s answer about the switch itself when it gives one', async () => {
+    mockApp.event = {
+      id: 'evt-1',
+      name: 'Parthenon',
+      role: 'event_admin',
+      can_view_sensitive_data: false,
+      can_show_freedom_waiver_on_readers: true,
+    };
+    let tree = await openSettings();
+    expect(toggles(tree, LABEL)).toHaveLength(1);
+
+    await act(async () => mounted?.unmount());
+    mounted = null;
+    mockApp.event = { ...mockApp.event, can_view_sensitive_data: true, can_show_freedom_waiver_on_readers: false };
+    tree = await openSettings();
+    expect(toggles(tree, LABEL)).toHaveLength(0);
   });
 
   it('is offered to a global admin whatever the event says', async () => {

@@ -117,6 +117,62 @@ describe('api.getScans for one scan point', () => {
   });
 });
 
+describe('api.getScans for check-in readers', () => {
+  it('asks for reader scans only, alongside the cursor and the scan point', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c2' }));
+
+    await api.getScans('evt-1', 'c1', { scanContextId: 'ctx-1', readersOnly: true });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(
+      /\/api\/v1\/events\/evt-1\/scans\?since=c1&scan_context_id=ctx-1&readers_only=true$/
+    );
+  });
+
+  it('asks for one paired reader by id, or one token reader by slug', async () => {
+    mockFetch.mockResolvedValue(jsonResponse({ scans: [], synced_at: 'c1' }));
+
+    await api.getScans('evt-1', undefined, { readerId: '11111111-2222-4333-8444-555555555555' });
+    await api.getScans('evt-1', undefined, { readerSlug: 'side-door' });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/scans\?reader_id=11111111-2222-4333-8444-555555555555$/);
+    expect(mockFetch.mock.calls[1][0]).toMatch(/\/scans\?reader_slug=side-door$/);
+  });
+
+  it('sends none of them unless asked, so an older Attend is asked what it always was', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c1' }));
+
+    await api.getScans('evt-1', undefined, { readersOnly: false, readerId: undefined, readerSlug: '' });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/events\/evt-1\/scans$/);
+  });
+
+  it('never lets a reader’s name change what else is asked', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c1' }));
+
+    await api.getScans('evt-1', undefined, { readerSlug: 'door&readers_only=false#' });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/scans\?reader_slug=door%26readers_only%3Dfalse%23$/);
+  });
+
+  it('passes on the scans Attend says were deleted, and none when it doesn’t say', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c2', removed_scan_ids: ['s1', 's2'] }))
+      .mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c3' }));
+
+    expect((await api.getScans('evt-1', 'c1')).removed_scan_ids).toEqual(['s1', 's2']);
+    expect((await api.getScans('evt-1', 'c2')).removed_scan_ids).toEqual([]);
+  });
+
+  it('reports Attend’s refusal of a filter it won’t take', async () => {
+    mockFetch.mockResolvedValueOnce(errorResponse(422, { error: 'reader_id must be a reader’s id' }));
+
+    await expect(api.getScans('evt-1', undefined, { readerId: 'nope' })).rejects.toMatchObject({
+      status: 422,
+      message: 'reader_id must be a reader’s id',
+    });
+  });
+});
+
 describe('api.createScan', () => {
   it('sends the stable attempt id, source, context, and timestamp', async () => {
     mockFetch.mockResolvedValueOnce(
@@ -410,6 +466,62 @@ describe('reader pairing and management', () => {
       status: 404,
       message: 'No reader is waiting with that code',
     });
+  });
+
+  it('refuses a pairing code with a post that carries nothing but the code', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await api.denyReaderPairing('KQ7M2XWP');
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/reader_pairings\/KQ7M2XWP\/deny$/);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('never lets a code being refused change which endpoint is asked', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await api.denyReaderPairing('../../events/evt-1/readers/r-1?x=');
+
+    expect(mockFetch.mock.calls[0][0]).toContain(
+      '/api/v1/reader_pairings/..%2F..%2Fevents%2Fevt-1%2Freaders%2Fr-1%3Fx%3D/deny'
+    );
+  });
+
+  it('reports that nothing was waiting with a code it was asked to refuse', async () => {
+    mockFetch.mockResolvedValueOnce(errorResponse(404, { error: 'No reader is waiting with that code' }));
+
+    await expect(api.denyReaderPairing('KQ7M2XWP')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('passes on the readers a pairing’s serial is already paired as', async () => {
+    const already = [{ id: 'r-1', name: 'Front door', event_id: 'evt-1', event_name: 'Parthenon' }];
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ pairing: { user_code: 'KQ7M-2XWP', serial: 'PM3-0042', already_paired: already } })
+    );
+
+    expect((await api.getReaderPairing('KQ7M2XWP')).already_paired).toEqual(already);
+  });
+
+  it('asks for one reader', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ reader: { id: 'r-1', name: 'Front door', event_id: 'evt-1' } }));
+
+    const reader = await api.getReader('evt-1', 'r-1');
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/events\/evt-1\/readers\/r-1$/);
+    expect(init.method).toBeUndefined();
+    expect(reader).toEqual({ id: 'r-1', name: 'Front door', event_id: 'evt-1' });
+  });
+
+  it('reports a reader that is no longer the event’s as not found, not as an empty one', async () => {
+    mockFetch
+      .mockResolvedValueOnce(errorResponse(404, { error: 'Not found' }))
+      .mockResolvedValueOnce(jsonResponse({}));
+
+    await expect(api.getReader('evt-1', 'r-1')).rejects.toMatchObject({ status: 404 });
+    await expect(api.getReader('evt-1', 'r-1')).rejects.toThrow('Attend didn’t describe that reader.');
   });
 
   it('lists an event’s readers', async () => {

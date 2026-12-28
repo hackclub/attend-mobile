@@ -1,10 +1,16 @@
-import { parseReaderScanId } from './readerScans';
+import { isReaderSlug, parseReaderScanId } from './readerScans';
 import type { Participant, RemoteScan, ScanContext, ScanSource } from '../types';
 
 // The reader monitor's view of GET /events/:id/scans: which scans a reader
 // made, in what order, and what can be said about each one. Everything here
 // is a scan Attend has already recorded, so nothing is ever a guess; where the
 // app hasn't been told something yet, these functions answer null.
+//
+// An Attend that manages readers narrows the list to reader scans itself,
+// says of each scan whether it was the person's first at its scan point, and
+// lists the scans deleted since the last request. An older one does none of
+// that, and then the app sorts reader scans out of everything and works the
+// rest out from what it holds.
 
 /** How many reader scans the monitor keeps. Older ones fall off the end. */
 export const READER_FEED_LIMIT = 200;
@@ -30,6 +36,13 @@ export interface ReaderScan {
   createdAt: string;
   source?: ScanSource;
   scanContext?: ScanContext | null;
+  /**
+   * Attend's word on whether this was the person's first scan at its scan
+   * point, as of when the scan was fetched. Undefined when it didn't say.
+   */
+  firstInContext?: boolean;
+  /** When Attend says the person was first scanned at this scan point. */
+  firstScannedAt?: string;
 }
 
 function time(iso: string): number {
@@ -94,7 +107,43 @@ export function toReaderScan(scan: RemoteScan): ReaderScan | null {
     createdAt: scan.created_at,
     source: scan.source,
     scanContext: scan.scan_context,
+    firstInContext: typeof scan.first_scan_in_context === 'boolean' ? scan.first_scan_in_context : undefined,
+    firstScannedAt: scan.first_scanned_at || undefined,
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface FeedFilter {
+  readersOnly?: true;
+  /** One reader paired in Attend. */
+  readerId?: string;
+  /** One reader set up with a token. */
+  readerSlug?: string;
+}
+
+/**
+ * What to ask Attend's scan list for when following `reader` (null: every
+ * reader). `narrowed` is whether this Attend narrows the list by reader at
+ * all; one that doesn't is asked for everything, as before.
+ *
+ * Attend refuses an id that isn't one and a slug that isn't one, so a reader
+ * this can't name to Attend is asked for with every reader's scans, and
+ * picked out of them on the device as `scansForReader` does anyway.
+ */
+export function feedFilter(reader: string | null | undefined, narrowed: boolean): FeedFilter {
+  if (!narrowed) return {};
+  const id = managedReaderId(reader);
+  if (id && UUID.test(id)) return { readerId: id };
+  if (reader && !id && isReaderSlug(reader)) return { readerSlug: reader };
+  return { readersOnly: true };
+}
+
+/** One string per distinct filter, for telling two feeds apart. */
+export function feedFilterKey(filter: FeedFilter): string {
+  if (filter.readerId) return `id:${filter.readerId}`;
+  if (filter.readerSlug) return `slug:${filter.readerSlug}`;
+  return filter.readersOnly ? 'readers' : '';
 }
 
 /**
@@ -140,6 +189,26 @@ export function mergeReaderScans(
   return { scans, added };
 }
 
+/**
+ * The scans to hold after Attend listed the latest ones outright (a request
+ * without `since`). That list is the current state, so it replaces what was
+ * held: a scan undone while nobody was asking is simply not in it.
+ */
+export function latestReaderScans(incoming: RemoteScan[], limit = READER_FEED_LIMIT): ReaderScan[] {
+  return mergeReaderScans([], incoming, limit).scans;
+}
+
+/**
+ * Drops the scans Attend says were deleted. The same array when none of the
+ * ones held were: the ids cover the whole event, and most are someone else's.
+ */
+export function dropRemovedScans(scans: ReaderScan[], removedIds: readonly string[]): ReaderScan[] {
+  if (removedIds.length === 0 || scans.length === 0) return scans;
+  const removed = new Set(removedIds);
+  const kept = scans.filter(scan => !removed.has(scan.id));
+  return kept.length === scans.length ? scans : kept;
+}
+
 export interface ReaderOption {
   /** See `managedReaderKey`. */
   key: string;
@@ -155,9 +224,11 @@ export interface ReaderOption {
 
 /**
  * The readers to offer in the monitor's picker: every reader paired to the
- * event in Attend (`paired`), every reader with a scan in the feed, every
- * reader set up from this device (it may not have scanned anyone yet), and
- * the one being followed, so it never drops out of its own picker.
+ * event in Attend (`paired`), every reader with a scan in the feed or seen in
+ * one since the monitor opened (`seen`: while one reader is followed, the
+ * feed holds only that reader's scans), every reader set up from this device
+ * (it may not have scanned anyone yet), and the one being followed, so it
+ * never drops out of its own picker.
  *
  * A paired reader goes by the name Attend has for it now, and failing that
  * the name on its newest scan. A token reader goes by the name staff gave it
@@ -167,7 +238,8 @@ export function listReaders(
   scans: ReaderScan[],
   names: Record<string, string> = {},
   selected?: string | null,
-  paired: { id: string; name: string }[] = []
+  paired: { id: string; name: string }[] = [],
+  seen: ScanReader[] = []
 ): ReaderOption[] {
   const readers = new Map<string, ReaderOption>();
   const ensure = (key: string, attendName?: string | null): ReaderOption => {
@@ -194,6 +266,7 @@ export function listReaders(
   for (const reader of paired) ensure(managedReaderKey(reader.id), reader.name);
   for (const slug of Object.keys(names)) ensure(slug);
   if (selected) ensure(selected);
+  for (const reader of seen) ensure(reader.key, reader.name);
   for (const scan of scans) {
     const reader = ensure(scan.reader, scan.readerName);
     reader.scanCount += 1;
@@ -226,11 +299,19 @@ export interface ScanStanding {
  * Whether a scan was the person's first at its scan point or a repeat.
  *
  * Attend calls a scan the first when nothing at that scan point is earlier,
- * going by when each scan happened. The feed doesn't say which it was, so
- * this reads it off what Attend has said elsewhere: the person's record,
- * which lists their first scan at each scan point, and the other scans in
- * the feed. A record fetched before the scan was made doesn't mention it, and
- * then the answer is null, not a guess.
+ * going by when each scan happened.
+ *
+ * An Attend that manages readers says which it was with the scan
+ * (`firstInContext`), as of when the scan was fetched. An earlier scan of the
+ * same person that reached the feed after that, from a reader that was
+ * offline, makes it a repeat all the same, so the other scans held are read
+ * too. (A scan undone since can make a repeat the first again; the feed
+ * fetches the list afresh when Attend reports a deletion.)
+ *
+ * An older Attend doesn't say, and then this reads it off what Attend has
+ * said elsewhere: the person's record, which lists their first scan at each
+ * scan point, and the other scans in the feed. A record fetched before the
+ * scan was made doesn't mention it, and then the answer is null, not a guess.
  */
 export function scanStanding(
   scan: ReaderScan,
@@ -238,7 +319,14 @@ export function scanStanding(
   scans: ReaderScan[]
 ): ScanStanding {
   const contextId = scan.scanContext?.id;
-  if (!contextId || !scan.participantEventId) return { ordinal: null };
+  const told = typeof scan.firstInContext === 'boolean';
+  if (!contextId || !scan.participantEventId) {
+    // Nothing to compare it with, but Attend's own word still stands.
+    if (!told) return { ordinal: null };
+    return scan.firstInContext
+      ? { ordinal: 'first' }
+      : { ordinal: 'repeat', firstScannedAt: scan.firstScannedAt };
+  }
 
   // The earliest other scan of this person at this scan point that came
   // before this one.
@@ -256,6 +344,13 @@ export function scanStanding(
   }
   let earliest = earlier?.scannedAt;
 
+  if (told) {
+    const said = scan.firstInContext ? undefined : scan.firstScannedAt;
+    if (said && (!earliest || time(said) < time(earliest))) earliest = said;
+    if (earliest || !scan.firstInContext) return { ordinal: 'repeat', firstScannedAt: earliest };
+    return { ordinal: 'first' };
+  }
+
   const first = participant?.scans_by_context
     ?.find(context => context.scan_context_id === contextId)
     ?.first_scanned_at;
@@ -269,9 +364,14 @@ export function scanStanding(
 }
 
 /**
- * Whether the app has everything it can show for a scan: the person, and
- * whether this was their first scan at the scan point. Until then the person's
- * record is worth fetching again.
+ * Whether the app has everything it can show for a scan: the person, whether
+ * this was their first scan at the scan point, and a record of them that has
+ * caught up with it. Until then the person's record is worth fetching again.
+ *
+ * A first scan is written into the person's record, so a record that doesn't
+ * mention it was fetched before it. Attend may already have said the scan was
+ * the first, but the card also shows what the record says about the person,
+ * and that is as old as the record.
  */
 export function scanIsSettled(
   scan: ReaderScan,
@@ -280,8 +380,14 @@ export function scanIsSettled(
 ): boolean {
   if (!scan.participantEventId) return true;
   if (!participant) return false;
-  if (!scan.scanContext?.id) return true;
-  return scanStanding(scan, participant, scans).ordinal !== null;
+  const contextId = scan.scanContext?.id;
+  if (!contextId) return true;
+  const { ordinal } = scanStanding(scan, participant, scans);
+  if (ordinal !== 'first') return ordinal !== null;
+  const recorded = participant.scans_by_context
+    ?.find(context => context.scan_context_id === contextId)
+    ?.first_scanned_at;
+  return !!recorded && second(recorded) <= second(scan.scannedAt);
 }
 
 /** Seconds a scan waited on its reader before Attend had it, if it was held. */

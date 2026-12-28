@@ -89,6 +89,18 @@ export interface Event {
   // Whether the incident log answers for this role (any role on the event
   // itself; series membership alone doesn't count).
   can_view_incidents?: boolean;
+  // Check-in readers. Whether this person may pair, change, move and unpair
+  // the event's readers and refuse a pairing code, and whether they may
+  // switch a reader's freedom waiver display on. An Attend that sends these
+  // also answers for one reader, refuses pairing codes and filters the scan
+  // list by reader; one that sends neither may do none of that.
+  can_manage_readers?: boolean;
+  can_show_freedom_waiver_on_readers?: boolean;
+  // Whether the event uses groups and freedom waivers at all. Without them a
+  // reader's show_group and show_freedom_waiver settings do nothing. Neither
+  // says anything about a person.
+  groups_enabled?: boolean;
+  freedom_waivers_enabled?: boolean;
 }
 
 export interface EmergencyContact {
@@ -334,9 +346,10 @@ export interface Participant {
   // Scans by context
   scans_by_context?: ScanByContext[];
 
-  // The event's groups this person is in. Only a scan's own response carries
-  // it today; the roster and the participant record don't, so absent means
-  // "not told", never "in no group".
+  // The event's groups this person is in, in the event's order. A scan's own
+  // response carries it, and so do the roster and the participant record on
+  // an Attend that sends it there; absent means "not told", never "in no
+  // group". Empty at an event that doesn't use groups.
   groups?: ParticipantGroup[];
 
   // Detailed fields (only present when fetched via show endpoint)
@@ -414,6 +427,13 @@ export interface RemoteScan {
   // The check-in reader that made the scan, when it is one paired in Attend.
   // Null for a scan a person made, and absent on servers that predate it.
   reader?: ReaderRef | null;
+  // Whether this is the person's first scan at its scan point, going by when
+  // each scan happened, and when that first scan was. Both say where the scan
+  // stood when the list was fetched: a scan stops being the first when an
+  // earlier one arrives late, and becomes the first when the one before it is
+  // undone. Absent on servers that predate them.
+  first_scan_in_context?: boolean;
+  first_scanned_at?: string;
   created_at: string;
 }
 
@@ -484,6 +504,21 @@ export interface ReaderPairing {
   firmware_version?: string | null;
   /** Seconds left to approve it. */
   expires_in?: number;
+  /**
+   * Readers paired right now that report the same hardware and serial, at
+   * events this person can open. Most likely the same device, about to be
+   * listed twice. Empty doesn't mean the serial is paired nowhere, and absent
+   * means an Attend that doesn't say.
+   */
+  already_paired?: PairedReaderRef[];
+}
+
+/** A paired reader as a pairing lookup names it. */
+export interface PairedReaderRef {
+  id: string;
+  name: string;
+  event_id: string;
+  event_name: string;
 }
 
 export interface PairReaderInput {
@@ -538,6 +573,12 @@ export interface ScansSyncPage {
   // verbatim, never round-trip it through Date.
   synced_at: string;
   has_more: boolean;
+  // With `since`: the ids of scans deleted since then (undone by staff, or
+  // gone with their registration or scan point). Not narrowed by the other
+  // filters, and it reaches back a little before `since`, so an id can come
+  // more than once. Always empty without `since`, and on servers that predate
+  // it.
+  removed_scan_ids: string[];
 }
 
 export interface ApiResponse<T> {

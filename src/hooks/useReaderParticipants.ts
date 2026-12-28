@@ -35,11 +35,14 @@ function sameRecord(a: Participant | undefined, b: Participant): boolean {
 /**
  * The person behind each reader scan.
  *
- * A scan in the feed names a registration and nothing else, so the person
- * comes from the roster the app already holds. A new scan changes that
- * person's record in Attend (it is what says whether the scan was their
- * first), so each batch of new scans is followed by one incremental roster
- * refresh. Someone the roster still doesn't list is asked for by id.
+ * A scan in the feed names a registration and little else, so the person
+ * comes from the roster the app already holds. A first scan changes that
+ * person's record in Attend, so a record that doesn't mention it was fetched
+ * before it, and what it tells staff (safety alerts, groups, a freedom
+ * waiver status) may be out of date as well. On an Attend that doesn't say
+ * so with the scan, the record is also what says whether the scan was the
+ * person's first. So each batch of new scans is followed by one incremental
+ * roster refresh. Someone the roster still doesn't list is asked for by id.
  */
 export function useReaderParticipants({ eventId, scans, visible, active }: ReaderParticipantsOptions) {
   const { state, updateParticipant } = useApp();

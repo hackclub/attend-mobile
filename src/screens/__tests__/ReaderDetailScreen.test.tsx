@@ -61,15 +61,35 @@ const mockReaders: {
   error: unknown;
   refresh: jest.Mock;
   put: jest.Mock;
-  remove: jest.Mock;
-} = { readers: null, loadedAt: null, error: null, refresh: jest.fn(), put: jest.fn(), remove: jest.fn() };
-jest.mock('../../hooks/useReaders', () => ({ useReaders: () => ({ ...mockReaders }) }));
+} = { readers: null, loadedAt: null, error: null, refresh: jest.fn(), put: jest.fn() };
+// How the screen last asked for its reader.
+const mockAsked: { eventId?: string | null; readerId?: string; single?: boolean } = {};
+jest.mock('../../hooks/useReaders', () => ({
+  // The reader on screen is the one with its id among what Attend last said;
+  // an answer without it means the reader is no longer this event's.
+  useReader: (options: { eventId?: string | null; readerId: string; single: boolean }) => {
+    Object.assign(mockAsked, options);
+    const found = mockReaders.readers?.find(item => item.id === options.readerId) ?? null;
+    return {
+      reader: found,
+      gone: mockReaders.readers !== null && !found,
+      loadedAt: mockReaders.loadedAt,
+      error: mockReaders.error,
+      refresh: mockReaders.refresh,
+      put: mockReaders.put,
+    };
+  },
+}));
 
 interface MockEvent {
   id: string;
   name: string;
   role?: string;
   can_view_sensitive_data?: boolean;
+  can_manage_readers?: boolean;
+  can_show_freedom_waiver_on_readers?: boolean;
+  groups_enabled?: boolean;
+  freedom_waivers_enabled?: boolean;
 }
 const mockApp: { event: MockEvent | null; events: MockEvent[]; user: { id: string; global_admin?: boolean } } = {
   event: null,
@@ -618,7 +638,6 @@ describe('moving a reader to another event', () => {
     await answer('Move reader');
 
     expect(updateReader).toHaveBeenCalledWith('evt-1', 'r-1', { move_to_event_id: 'evt-2' });
-    expect(mockReaders.remove).toHaveBeenCalledWith('r-1');
     expect(texts(tree)).toContain('Front door moved to Athena');
     await press(tree, 'Back to readers');
     expect(navigation.navigate).toHaveBeenCalledWith('Readers', undefined, { pop: true });
@@ -633,7 +652,6 @@ describe('moving a reader to another event', () => {
     await answer('Move reader');
 
     expect(texts(tree)).toContain('You can’t change that event');
-    expect(mockReaders.remove).not.toHaveBeenCalled();
     expect(texts(tree)).not.toContain('Front door moved to Athena');
   });
 });
@@ -672,7 +690,6 @@ describe('unpairing a reader', () => {
     await answer('Unpair');
 
     expect(unpairReader).toHaveBeenCalledWith('evt-1', 'r-1');
-    expect(mockReaders.remove).toHaveBeenCalledWith('r-1');
     expect(texts(tree)).toContain('Front door is unpaired');
   });
 
@@ -686,6 +703,127 @@ describe('unpairing a reader', () => {
     const shown = texts(tree);
     expect(shown.join(' ')).toContain('the app can’t tell whether it did unpair this reader');
     expect(shown).not.toContain('Front door is unpaired');
-    expect(mockReaders.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('what Attend says with the event', () => {
+  const GROUPS = 'Show the person’s groups';
+  const WAIVER = 'Show whether the person has a freedom waiver';
+
+  it('asks for the one reader on an Attend that answers for one, and for the list on one that doesn’t', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: true };
+    await renderScreen();
+    expect(mockAsked).toMatchObject({ eventId: 'evt-1', readerId: 'r-1', single: true });
+
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin' };
+    await renderScreen();
+    expect(mockAsked).toMatchObject({ eventId: 'evt-1', readerId: 'r-1', single: false });
+  });
+
+  it('lets someone Attend says can manage readers change this one, whatever their role is called', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'read_only', can_manage_readers: true };
+
+    const tree = await renderScreen();
+
+    expect(buttons(tree, 'Save changes')).toHaveLength(1);
+    expect(buttons(tree, 'Unpair this reader')).toHaveLength(1);
+  });
+
+  it('gives someone Attend says can’t nothing to change, whatever their role is called', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: false };
+    mockReaders.readers = [reader({ status: 'suspended', status_message: 'Paused' })];
+
+    const tree = await renderScreen();
+
+    expect(texts(tree)).toContain('Your role on this event can see its readers but not change them.');
+    expect(tree.root.findAll(node => isType(node, 'Switch'))).toHaveLength(0);
+    for (const title of ['Save changes', 'Move reader', 'Unpair this reader', 'Take it over']) {
+      expect(buttons(tree, title)).toHaveLength(0);
+    }
+  });
+
+  it('offers a move only to events Attend says this person can manage readers at', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: true };
+    mockApp.events = [
+      mockApp.event,
+      { id: 'evt-2', name: 'Athena', role: 'ops', can_manage_readers: false },
+      { id: 'evt-3', name: 'Boreal', role: 'read_only', can_manage_readers: true },
+    ];
+
+    const tree = await renderScreen();
+    const list = tree.root.find(
+      node => isType(node, 'FlatList') && (node.props.data as { value: string }[]).some(item => item.value === 'evt-3')
+    );
+
+    expect((list.props.data as { value: string }[]).map(item => item.value)).toEqual(['evt-3']);
+  });
+
+  it('goes by Attend’s answer about the freedom waiver switch itself', async () => {
+    mockApp.event = {
+      id: 'evt-1',
+      name: 'Parthenon',
+      role: 'event_admin',
+      can_view_sensitive_data: false,
+      can_show_freedom_waiver_on_readers: true,
+    };
+    expect(toggles(await renderScreen(), WAIVER)).toHaveLength(1);
+
+    mockApp.event = { ...mockApp.event, can_view_sensitive_data: true, can_show_freedom_waiver_on_readers: false };
+    expect(toggles(await renderScreen(), WAIVER)).toHaveLength(0);
+  });
+
+  it('says the reader shows no groups at an event without them, and sends nothing about them', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', groups_enabled: false };
+    const tree = await renderScreen();
+
+    expect(toggles(tree, GROUPS)).toHaveLength(0);
+    expect(texts(tree)).toEqual(expect.arrayContaining(['Groups are not shown', 'Parthenon doesn’t use groups.']));
+
+    await type(tree, 'Reader name', 'Main door');
+    await press(tree, 'Save changes');
+    expect(updateReader).toHaveBeenCalledWith('evt-1', 'r-1', { name: 'Main door' });
+  });
+
+  it('keeps the groups switch when the event uses groups, and when Attend hasn’t said', async () => {
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin', groups_enabled: true };
+    expect(toggles(await renderScreen(), GROUPS)).toHaveLength(1);
+
+    mockApp.event = { id: 'evt-1', name: 'Parthenon', role: 'event_admin' };
+    expect(toggles(await renderScreen(), GROUPS)).toHaveLength(1);
+  });
+
+  it('doesn’t offer the freedom waiver display at an event without freedom waivers', async () => {
+    mockApp.event = {
+      id: 'evt-1',
+      name: 'Parthenon',
+      role: 'safeguarding_lead',
+      can_show_freedom_waiver_on_readers: true,
+      freedom_waivers_enabled: false,
+    };
+    const tree = await renderScreen();
+
+    expect(toggles(tree, WAIVER)).toHaveLength(0);
+    expect(texts(tree)).toEqual(
+      expect.arrayContaining(['Freedom waiver is not shown', 'Parthenon doesn’t use freedom waivers.'])
+    );
+  });
+
+  it('still lets a display that is on be switched off there, and says it shows nothing', async () => {
+    mockApp.event = {
+      id: 'evt-1',
+      name: 'Parthenon',
+      role: 'event_admin',
+      can_show_freedom_waiver_on_readers: false,
+      freedom_waivers_enabled: false,
+    };
+    mockReaders.readers = [reader({ settings: { show_freedom_waiver: true } })];
+    const tree = await renderScreen();
+
+    expect(toggles(tree, WAIVER)[0].props.value).toBe(true);
+    expect(texts(tree).join(' ')).toContain('Parthenon doesn’t use freedom waivers, so the reader shows nothing');
+
+    await act(async () => toggles(tree, WAIVER)[0].props.onValueChange(false));
+    await press(tree, 'Save changes');
+    expect(updateReader).toHaveBeenCalledWith('evt-1', 'r-1', { settings: { show_freedom_waiver: false } });
   });
 });

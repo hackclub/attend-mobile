@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useApp } from '../context/AppContext';
@@ -12,6 +12,8 @@ import { ReaderSettingsFields } from '../components/ReaderSettingsFields';
 import { api } from '../services/api';
 import { managedReaderKey } from '../services/readerFeed';
 import {
+  alreadyPaired,
+  canRefusePairing,
   formatPairingCode,
   formatTimeLeft,
   parsePairingCode,
@@ -21,6 +23,8 @@ import {
   READER_NAME_MAX_LENGTH,
   READER_PICKUP_SECONDS,
   canChangeReaders,
+  eventUsesFreedomWaivers,
+  eventUsesGroups,
   freedomWaiverSwitch,
   isNotFound,
   normalizeReaderDisplayName,
@@ -44,6 +48,19 @@ interface FoundPairing {
   expiresAt: number | null;
 }
 
+/** What became of a code staff said wasn't their reader's. */
+interface Refusal {
+  code: string;
+  outcome:
+    // Attend refused it: it no longer works.
+    | 'refused'
+    // Nothing was waiting with it any more.
+    | 'gone'
+    // Attend didn't refuse it, so it still works until it runs out.
+    | 'failed';
+  message?: string;
+}
+
 const NOT_WAITING =
   'Codes last a few minutes and work once. Check the code on the reader’s screen: it shows a new one when the old one runs out.';
 
@@ -56,6 +73,9 @@ const NOT_WAITING =
  * their name. So the screen leads with the one thing that makes approving
  * safe: the reader is in front of you and shows this exact code. What the
  * device claims about itself is shown as a claim.
+ *
+ * Saying "this isn't the reader in front of me" refuses the code in Attend,
+ * so nobody else can be talked into approving it either.
  */
 export function ReaderPairScreen({ navigation }: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -78,6 +98,8 @@ export function ReaderPairScreen({ navigation }: Props) {
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
   const [paired, setPaired] = useState<Reader | null>(null);
+  const [refusing, setRefusing] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
 
   const now = useNow(active && found !== null && paired === null, 5_000);
   const lookupRef = useRef<AbortController | null>(null);
@@ -102,6 +124,7 @@ export function ReaderPairScreen({ navigation }: Props) {
     lookupRef.current = controller;
     setLookingUp(true);
     setLookupError(null);
+    setRefusal(null);
     try {
       const pairing = await api.getReaderPairing(code, { signal: controller.signal });
       if (controller.signal.aborted) return;
@@ -145,6 +168,27 @@ export function ReaderPairScreen({ navigation }: Props) {
     setSettingsOpen(false);
     setLookupError(null);
     setPairError(null);
+    setRefusal(null);
+  };
+
+  /** Asks Attend to refuse a code, and goes back to entering one. */
+  const refuse = async (code: string) => {
+    if (refusing) return;
+    setRefusing(true);
+    let outcome: Refusal;
+    try {
+      await api.denyReaderPairing(code);
+      outcome = { code, outcome: 'refused' };
+    } catch (error) {
+      outcome = isNotFound(error)
+        ? { code, outcome: 'gone' }
+        // Refusing twice does no harm, so this never has to warn against
+        // trying again the way an unanswered pairing does.
+        : { code, outcome: 'failed', message: readerErrorMessage(error, 'refuse the code') };
+    }
+    setRefusing(false);
+    startOver();
+    setRefusal(outcome);
   };
 
   if (!event) {
@@ -218,8 +262,26 @@ export function ReaderPairScreen({ navigation }: Props) {
     const errors = settingsErrors(settings);
     const settingsInvalid = Object.keys(errors).length > 0;
 
+    const already = alreadyPaired(found.pairing, event.id);
+
+    const notMine = () => {
+      // An Attend that can't refuse a code is left to let it run out.
+      if (ranOut || !canRefusePairing(found.pairing)) {
+        startOver();
+        return;
+      }
+      Alert.alert(
+        'Refuse this pairing?',
+        `The code ${code} stops working, and the reader showing it will show a new one.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Refuse', style: 'destructive', onPress: () => void refuse(found.code) },
+        ]
+      );
+    };
+
     const approve = async () => {
-      if (!keptName || settingsInvalid || ranOut || pairing) return;
+      if (!keptName || settingsInvalid || ranOut || pairing || refusing) return;
       setPairing(true);
       setPairError(null);
       try {
@@ -277,6 +339,31 @@ export function ReaderPairScreen({ navigation }: Props) {
               <KeyValue label="Firmware">{found.pairing.firmware_version || 'Not reported'}</KeyValue>
             </Section>
 
+            {already ? (
+              <Notice tone="warning">
+                <Text style={styles.noticeTitle}>
+                  {already.where.length === 1
+                    ? 'A reader reporting this serial is already paired'
+                    : 'Readers reporting this serial are already paired'}
+                </Text>
+                <Text style={styles.noticeText}>
+                  {`${already.where.join(', ')}. If this is that device set up again, it will be listed twice: unpair the old entry afterwards.`}
+                </Text>
+                <Text style={styles.noticeText}>
+                  The serial is whatever the device says, so it doesn’t show this reader is yours. If the other
+                  one is still scanning, this is a different device.
+                </Text>
+                {already.here.map(reader => (
+                  <View key={reader.id} style={styles.noticeAction}>
+                    <Button
+                      title={`Open ${reader.name}`}
+                      onPress={() => navigation.navigate('ReaderDetail', { readerId: reader.id })}
+                    />
+                  </View>
+                ))}
+              </Notice>
+            ) : null}
+
             <Section title="Reader" description="The reader only ever sees this event.">
               <Field label="Name" description="What staff will call it, like Door 1 or Lunch line.">
                 <TextField
@@ -312,12 +399,16 @@ export function ReaderPairScreen({ navigation }: Props) {
                 errors={errors}
                 waiver={waiver}
                 waiverIsOn={false}
+                eventName={event.name}
+                usesGroups={eventUsesGroups(event)}
+                usesFreedomWaivers={eventUsesFreedomWaivers(event)}
               />
             ) : (
               <View style={styles.actions}>
                 <Text style={styles.footnote}>
-                  The reader keeps its own defaults: it shows each person’s groups and nothing about freedom
-                  waivers. You can change its settings now or later.
+                  {eventUsesGroups(event) === false
+                    ? `The reader keeps its own defaults: it shows nothing about freedom waivers, and ${event.name} doesn’t use groups. You can change its settings now or later.`
+                    : 'The reader keeps its own defaults: it shows each person’s groups and nothing about freedom waivers. You can change its settings now or later.'}
                 </Text>
                 <Button title="Change reader settings" variant="link" onPress={() => setSettingsOpen(true)} />
               </View>
@@ -335,12 +426,14 @@ export function ReaderPairScreen({ navigation }: Props) {
                 icon="checkmark"
                 onPress={() => void approve()}
                 loading={pairing}
-                disabled={!keptName || settingsInvalid || ranOut}
+                disabled={!keptName || settingsInvalid || ranOut || refusing}
               />
               <Button
                 title={ranOut ? 'Enter the new code' : 'This isn’t the reader in front of me'}
                 variant="link"
-                onPress={startOver}
+                onPress={notMine}
+                loading={refusing}
+                disabled={pairing}
               />
             </View>
           </View>
@@ -362,6 +455,38 @@ export function ReaderPairScreen({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.column}>
+          {refusal?.outcome === 'refused' ? (
+            <View accessibilityLiveRegion="polite">
+              <Notice tone="success">
+                {`Refused. The code ${formatPairingCode(refusal.code)} no longer works, and the reader that showed it starts over with a new one.`}
+              </Notice>
+            </View>
+          ) : null}
+          {refusal?.outcome === 'gone' ? (
+            <View accessibilityLiveRegion="polite">
+              <Notice tone="info">
+                {`Nothing was waiting with the code ${formatPairingCode(refusal.code)} any more, so there was nothing to refuse. It ran out, or someone refused or approved it first. A reader that was approved is in its event’s reader list, where it can be unpaired.`}
+              </Notice>
+            </View>
+          ) : null}
+          {refusal?.outcome === 'failed' ? (
+            <View accessibilityLiveRegion="assertive">
+              <Notice tone="error">
+                <Text style={styles.noticeTitle}>{`The code ${formatPairingCode(refusal.code)} wasn’t refused`}</Text>
+                <Text style={styles.noticeText}>
+                  {`${refusal.message} It still works until it runs out, so don’t approve it.`}
+                </Text>
+                <View style={styles.noticeAction}>
+                  <Button
+                    title="Try refusing it again"
+                    onPress={() => void refuse(refusal.code)}
+                    loading={refusing}
+                  />
+                </View>
+              </Notice>
+            </View>
+          ) : null}
+
           <Notice tone="warning">
             <Text style={styles.noticeTitle}>Only pair a reader that is in front of you</Text>
             <Text style={styles.noticeText}>
@@ -379,6 +504,7 @@ export function ReaderPairScreen({ navigation }: Props) {
               icon="qr-code-outline"
               onPress={() => {
                 setLookupError(null);
+                setRefusal(null);
                 setScanning(true);
               }}
             />
@@ -396,6 +522,7 @@ export function ReaderPairScreen({ navigation }: Props) {
                 onChangeText={text => {
                   setTyped(formatPairingCode(text));
                   setLookupError(null);
+                  setRefusal(null);
                 }}
                 placeholder="KQ7M-2XWP"
                 autoCapitalize="characters"
@@ -545,6 +672,7 @@ const makeStyles = (colors: ThemeColors, theme: Theme) => StyleSheet.create({
   codeInput: { fontSize: 22, fontWeight: '700', letterSpacing: 2 },
   noticeTitle: { fontSize: 15, fontWeight: '700', color: colors.gray[900] },
   noticeText: { fontSize: 14, lineHeight: 20, color: colors.gray[800], marginTop: 2 },
+  noticeAction: { flexDirection: 'row', marginTop: 10 },
   permissionActions: { gap: 10, alignSelf: 'stretch', paddingTop: 8 },
   camera: { flex: 1, backgroundColor: colors.black },
   cameraView: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },

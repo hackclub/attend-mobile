@@ -1,7 +1,10 @@
 import {
   READER_DEFAULT,
   agoInWords,
+  attendManagesReaders,
   canChangeReaders,
+  eventUsesFreedomWaivers,
+  eventUsesGroups,
   formatUptime,
   freedomWaiverSwitch,
   hasQueuedScans,
@@ -68,6 +71,42 @@ describe('canChangeReaders', () => {
     expect(canChangeReaders(null)).toBe(true);
     expect(canChangeReaders({ role: 'something_new' })).toBe(true);
   });
+
+  it('takes Attend’s own answer over the role when it gives one', () => {
+    // A series member or a global admin can be listed under any role.
+    expect(canChangeReaders({ role: 'read_only', can_manage_readers: true })).toBe(true);
+    expect(canChangeReaders({ role: 'event_admin', can_manage_readers: false })).toBe(false);
+    expect(canChangeReaders({ can_manage_readers: false })).toBe(false);
+  });
+});
+
+describe('attendManagesReaders', () => {
+  it('is true of an event that says whether its readers can be managed, either way', () => {
+    expect(attendManagesReaders({ can_manage_readers: true })).toBe(true);
+    expect(attendManagesReaders({ can_manage_readers: false })).toBe(true);
+  });
+
+  it('is false of an event from an Attend that says nothing, or one cached before it did', () => {
+    expect(attendManagesReaders({})).toBe(false);
+    expect(attendManagesReaders(null)).toBe(false);
+    expect(attendManagesReaders(undefined)).toBe(false);
+  });
+});
+
+describe('eventUsesGroups and eventUsesFreedomWaivers', () => {
+  it('pass on what Attend said', () => {
+    expect(eventUsesGroups({ groups_enabled: true })).toBe(true);
+    expect(eventUsesGroups({ groups_enabled: false })).toBe(false);
+    expect(eventUsesFreedomWaivers({ freedom_waivers_enabled: true })).toBe(true);
+    expect(eventUsesFreedomWaivers({ freedom_waivers_enabled: false })).toBe(false);
+  });
+
+  it('answer null, never false, when Attend hasn’t said', () => {
+    expect(eventUsesGroups({})).toBeNull();
+    expect(eventUsesGroups(null)).toBeNull();
+    expect(eventUsesFreedomWaivers({})).toBeNull();
+    expect(eventUsesFreedomWaivers(undefined)).toBeNull();
+  });
 });
 
 describe('freedomWaiverSwitch', () => {
@@ -85,6 +124,21 @@ describe('freedomWaiverSwitch', () => {
     expect(freedomWaiverSwitch({ role: 'ops', can_view_sensitive_data: false }, { global_admin: true }))
       .toBe('allowed');
     expect(freedomWaiverSwitch(null, { global_admin: true })).toBe('allowed');
+  });
+
+  it('takes Attend’s answer about the switch itself over everything else', () => {
+    expect(
+      freedomWaiverSwitch(
+        { role: 'event_admin', can_view_sensitive_data: false, can_show_freedom_waiver_on_readers: true },
+        {}
+      )
+    ).toBe('allowed');
+    expect(
+      freedomWaiverSwitch(
+        { role: 'safeguarding_lead', can_view_sensitive_data: true, can_show_freedom_waiver_on_readers: false },
+        { global_admin: true }
+      )
+    ).toBe('refused');
   });
 
   it('reads the role when Attend sends no flag', () => {
@@ -115,6 +169,16 @@ describe('moveDestinations', () => {
 
   it('offers nothing when there is nowhere to move to', () => {
     expect(moveDestinations([events[0], events[2]], 'evt-1')).toEqual([]);
+  });
+
+  it('goes by what Attend says about each event when it says', () => {
+    const told = [
+      { id: 'evt-1', name: 'Parthenon', role: 'event_admin', can_manage_readers: true },
+      { id: 'evt-2', name: 'Athena', role: 'read_only', can_manage_readers: true },
+      { id: 'evt-3', name: 'Zephyr', role: 'ops', can_manage_readers: false },
+    ];
+
+    expect(moveDestinations(told, 'evt-1').map(event => event.name)).toEqual(['Athena']);
   });
 });
 

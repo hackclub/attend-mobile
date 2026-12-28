@@ -43,6 +43,8 @@ type Feed = ReturnType<typeof useReaderFeed>;
 interface Props {
   eventId?: string | null;
   scanContextId?: string | null;
+  reader?: string | null;
+  narrowed?: boolean;
   active?: boolean;
 }
 
@@ -50,8 +52,8 @@ let read: () => Feed;
 
 async function render(props: Props = {}) {
   let current: Feed | undefined;
-  function Probe({ eventId = 'evt-1', scanContextId = null, active = true }: Props) {
-    current = useReaderFeed({ eventId, scanContextId, active });
+  function Probe({ eventId = 'evt-1', scanContextId = null, reader, narrowed, active = true }: Props) {
+    current = useReaderFeed({ eventId, scanContextId, reader, narrowed, active });
     return null;
   }
   read = () => current as Feed;
@@ -86,8 +88,15 @@ function scan(id: string, minute: number, reader: string | null = 'door-1'): Rem
   };
 }
 
-function page(scans: RemoteScan[], cursor: string, hasMore = false): ScansSyncPage {
-  return { scans, synced_at: cursor, has_more: hasMore };
+function page(scans: RemoteScan[], cursor: string, hasMore = false, removed: string[] = []): ScansSyncPage {
+  return { scans, synced_at: cursor, has_more: hasMore, removed_scan_ids: removed };
+}
+
+const DOOR_2 = '11111111-2222-4333-8444-555555555555';
+
+/** A scan made by a reader paired in Attend, which Attend names on it. */
+function pairedScan(id: string, minute: number, readerId = DOOR_2, name = 'Door 2'): RemoteScan {
+  return { ...scan(id, minute, 'door-2'), reader: { id: readerId, name } };
 }
 
 function online(isConnected: boolean) {
@@ -252,7 +261,8 @@ describe('useReaderFeed', () => {
     await view.update({ active: true });
 
     expect(getScans.mock.calls[1][1]).toBeUndefined();
-    // What was already on screen stays, with the new scans added.
+    // What was already on screen stays, with the new scans added: this
+    // Attend's latest scans are everyone's, so they may hold few a reader made.
     expect(read().scans.map(item => item.id)).toEqual(['z', 'a']);
   });
 
@@ -337,5 +347,156 @@ describe('useReaderFeed', () => {
 
     expect(getScans).toHaveBeenCalledTimes(2);
     expect(read().status.consecutiveFailures).toBe(0);
+  });
+
+  describe('with an Attend that narrows the list by reader', () => {
+    it('asks for reader scans only, and for nothing extra from an Attend that can’t', async () => {
+      getScans.mockResolvedValue(page([], 'c1'));
+
+      await render({ narrowed: true });
+      expect(getScans.mock.calls[0][2]).toMatchObject({ readersOnly: true });
+      expect(getScans.mock.calls[0][2]?.readerId).toBeUndefined();
+      expect(getScans.mock.calls[0][2]?.readerSlug).toBeUndefined();
+
+      getScans.mockClear();
+      await render({ narrowed: false, reader: 'door-1' });
+      expect(getScans.mock.calls[0][2]?.readersOnly).toBeUndefined();
+      expect(getScans.mock.calls[0][2]?.readerId).toBeUndefined();
+      expect(getScans.mock.calls[0][2]?.readerSlug).toBeUndefined();
+    });
+
+    it('asks for one paired reader by Attend’s id, and one token reader by its slug', async () => {
+      getScans.mockResolvedValue(page([], 'c1'));
+
+      await render({ narrowed: true, reader: `id:${DOOR_2}` });
+      expect(getScans.mock.calls[0][2]).toMatchObject({ readerId: DOOR_2 });
+      expect(getScans.mock.calls[0][2]?.readersOnly).toBeUndefined();
+
+      getScans.mockClear();
+      await render({ narrowed: true, reader: 'side-door' });
+      expect(getScans.mock.calls[0][2]).toMatchObject({ readerSlug: 'side-door' });
+      expect(getScans.mock.calls[0][2]?.readersOnly).toBeUndefined();
+    });
+
+    it('asks for every reader’s scans when the one followed is not something Attend would accept', async () => {
+      getScans.mockResolvedValue(page([], 'c1'));
+
+      await render({ narrowed: true, reader: 'Not A Slug' });
+
+      expect(getScans.mock.calls[0][2]).toMatchObject({ readersOnly: true });
+      expect(getScans.mock.calls[0][2]?.readerSlug).toBeUndefined();
+    });
+
+    it('takes out a scan Attend says was deleted', async () => {
+      getScans
+        .mockResolvedValueOnce(page([scan('b', 2), scan('a', 1)], 'c1'))
+        .mockResolvedValueOnce(page([], 'c2', false, ['a', 'someone-elses']))
+        .mockResolvedValue(page([scan('b', 2)], 'c3'));
+      await render({ narrowed: true });
+      expect(read().scans.map(item => item.id)).toEqual(['b', 'a']);
+
+      await advance(2_000);
+
+      expect(read().scans.map(item => item.id)).toEqual(['b']);
+    });
+
+    it('fetches the latest scans afresh after a deletion, once', async () => {
+      const first = { ...scan('b', 2), first_scan_in_context: false, first_scanned_at: '2026-12-28T10:01:00Z' };
+      const nowFirst = { ...scan('b', 2), first_scan_in_context: true, first_scanned_at: '2026-12-28T10:02:00Z' };
+      getScans
+        .mockResolvedValueOnce(page([first], 'c1'))
+        // A scan the feed never held was undone: b may be the first now.
+        .mockResolvedValueOnce(page([], 'c2', false, ['phone-scan']))
+        .mockResolvedValueOnce(page([nowFirst], 'c3'))
+        // Attend goes on listing the deletion for a while.
+        .mockResolvedValue(page([], 'c4', false, ['phone-scan']));
+      await render({ narrowed: true });
+      expect(read().scans[0].firstInContext).toBe(false);
+
+      await advance(2_000);
+      await advance(1);
+
+      // Straight back for the latest scans, without a cursor.
+      expect(getScans).toHaveBeenCalledTimes(3);
+      expect(getScans.mock.calls[2][1]).toBeUndefined();
+      expect(read().scans[0].firstInContext).toBe(true);
+
+      await advance(2_000);
+      await advance(2_000);
+      // The same deletion again sends it nowhere: it follows the cursor.
+      expect(getScans).toHaveBeenCalledTimes(5);
+      expect(getScans.mock.calls[3][1]).toBe('c3');
+      expect(getScans.mock.calls[4][1]).toBe('c4');
+    });
+
+    it('lets the latest scans replace what was held after a long pause', async () => {
+      getScans.mockResolvedValueOnce(page([scan('a', 1)], 'c1')).mockResolvedValue(page([scan('z', 9)], 'c9'));
+      const view = await render({ narrowed: true });
+
+      await view.update({ narrowed: true, active: false });
+      await advance(10 * 60 * 1000);
+      await view.update({ narrowed: true, active: true });
+
+      expect(getScans.mock.calls[1][1]).toBeUndefined();
+      // a was undone while nobody was asking: Attend no longer lists it.
+      expect(read().scans.map(item => item.id)).toEqual(['z']);
+    });
+
+    it('starts a new feed for another reader, showing what it already holds for that one', async () => {
+      getScans
+        .mockResolvedValueOnce(page([pairedScan('p', 3), scan('a', 1)], 'c1'))
+        .mockReturnValue(new Promise(() => {}));
+      const view = await render({ narrowed: true });
+
+      await view.update({ narrowed: true, reader: `id:${DOOR_2}` });
+
+      expect(getScans.mock.calls[1].slice(0, 2)).toEqual(['evt-1', undefined]);
+      expect(getScans.mock.calls[1][2]).toMatchObject({ readerId: DOOR_2 });
+      expect(read().scans.map(item => item.id)).toEqual(['p']);
+      // Not live until Attend has answered for this reader.
+      expect(read().status.lastSuccessAt).toBeNull();
+    });
+
+    it('remembers every reader a scan named, so the others stay in the picker', async () => {
+      getScans
+        .mockResolvedValueOnce(page([pairedScan('p', 3), scan('a', 1)], 'c1'))
+        .mockResolvedValue(page([pairedScan('q', 4, DOOR_2, 'Front door')], 'c2'));
+      const view = await render({ narrowed: true });
+      expect(read().seenReaders).toEqual([
+        { key: `id:${DOOR_2}`, name: 'Door 2' },
+        { key: 'door-1', name: null },
+      ]);
+
+      await view.update({ narrowed: true, reader: `id:${DOOR_2}` });
+
+      expect(read().scans.map(item => item.id)).toEqual(['q']);
+      // Renamed in Attend since: the newer name is the one kept.
+      expect(read().seenReaders).toEqual([
+        { key: `id:${DOOR_2}`, name: 'Front door' },
+        { key: 'door-1', name: null },
+      ]);
+    });
+
+    it('forgets the readers it saw when the event changes', async () => {
+      getScans.mockResolvedValueOnce(page([scan('a', 1)], 'c1')).mockResolvedValue(page([], 'c2'));
+      const view = await render({ narrowed: true });
+      expect(read().seenReaders).toHaveLength(1);
+
+      await view.update({ narrowed: true, eventId: 'evt-2' });
+
+      expect(read().seenReaders).toEqual([]);
+    });
+  });
+
+  it('does not ask again when another reader is followed on an Attend that can’t narrow the list', async () => {
+    getScans.mockResolvedValueOnce(page([scan('a', 1), scan('b', 2, 'door-2')], 'c1')).mockResolvedValue(page([], 'c2'));
+    const view = await render();
+
+    await view.update({ reader: 'door-2' });
+
+    expect(getScans).toHaveBeenCalledTimes(1);
+    // Every reader's scans stay held; the screen picks the followed one's out.
+    expect(read().scans.map(item => item.id)).toEqual(['b', 'a']);
+    expect(read().status.lastSuccessAt).not.toBeNull();
   });
 });

@@ -1,3 +1,5 @@
+import type { ReaderPairing } from '../types';
+
 // The short code a check-in reader shows while it waits to be paired in
 // Attend, and the QR code beside it. A reader starts its own pairing; staff
 // read the code off its screen and approve it for an event.
@@ -90,4 +92,47 @@ export function formatTimeLeft(seconds: number): string {
   if (seconds <= 0) return 'no time';
   if (seconds < 60) return `${Math.ceil(seconds)} s`;
   return `${Math.ceil(seconds / 60)} min`;
+}
+
+/** Whether Attend can be asked to refuse this pairing's code. */
+export function canRefusePairing(pairing: Pick<ReaderPairing, 'already_paired'>): boolean {
+  // Refusing a code and `already_paired` arrived in Attend together, so a
+  // lookup that carries the list, even empty, comes from an Attend that
+  // refuses codes. One that doesn't would answer "not found" to a refusal,
+  // which says the same as "nothing is waiting with that code".
+  return Array.isArray(pairing.already_paired);
+}
+
+export interface AlreadyPaired {
+  /** "Front door at this event", "Side door at The Great Hackathon". */
+  where: string[];
+  /** The ones paired to the event the app is on, which it can open. */
+  here: { id: string; name: string }[];
+}
+
+/**
+ * The readers Attend says are already paired with the hardware and serial a
+ * pairing reports, or null when it named none.
+ *
+ * Most likely the same device, about to be listed twice. It is no evidence
+ * that the reader asking is that device: the serial is whatever the device
+ * said, and anyone can say another reader's.
+ */
+export function alreadyPaired(
+  pairing: Pick<ReaderPairing, 'already_paired'>,
+  currentEventId: string | null | undefined
+): AlreadyPaired | null {
+  const readers = (Array.isArray(pairing.already_paired) ? pairing.already_paired : []).filter(
+    reader => !!reader && typeof reader.id === 'string' && !!reader.id
+  );
+  if (readers.length === 0) return null;
+  const here = readers.filter(reader => !!currentEventId && reader.event_id === currentEventId);
+  return {
+    where: readers.map(reader => {
+      const name = reader.name?.trim() || 'An unnamed reader';
+      if (here.includes(reader)) return `${name} at this event`;
+      return reader.event_name?.trim() ? `${name} at ${reader.event_name.trim()}` : `${name} at another event`;
+    }),
+    here: here.map(reader => ({ id: reader.id, name: reader.name?.trim() || 'Unnamed reader' })),
+  };
 }

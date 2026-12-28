@@ -9,6 +9,7 @@ import { useReaders } from '../hooks/useReaders';
 import { Button, EmptyState, Notice, Section, StatusPill } from '../components/forms';
 import {
   agoInWords,
+  attendManagesReaders,
   canChangeReaders,
   isForbidden,
   isNotFound,
@@ -77,7 +78,9 @@ export function ReadersScreen({ navigation }: Props) {
             {forbidden
               ? readerErrorMessage(error, 'list this event’s readers')
               : missing
-                ? 'Attend didn’t find a list of readers for this event. This Attend may not manage readers yet; a reader set up with a token still works, and still shows in the reader monitor.'
+                ? attendManagesReaders(event)
+                  ? `Attend didn’t find ${event.name}. It may have been removed, or you may no longer be on it.`
+                  : 'Attend didn’t find a list of readers for this event. This Attend may not manage readers yet; a reader set up with a token still works, and still shows in the reader monitor.'
                 : readerErrorMessage(error, 'list this event’s readers')}
           </Notice>
         ) : null}

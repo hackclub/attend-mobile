@@ -29,6 +29,7 @@ import { ReaderScanCard, formatClock, personName, standingDisplay } from '../com
 import { ReaderScanRow } from '../components/ReaderScanRow';
 import {
   POLL_INTERVAL_MS,
+  feedFilter,
   feedHealth,
   formatAge,
   listReaders,
@@ -38,6 +39,7 @@ import {
   type FeedStatus,
   type ReaderScan,
 } from '../services/readerFeed';
+import { attendManagesReaders } from '../services/readers';
 import {
   getReaderMonitorView,
   getReaderNames,
@@ -179,14 +181,28 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
   );
 
   // --- The feed -----------------------------------------------------------
-  const { scans, status, retry } = useReaderFeed({ eventId, scanContextId, active });
+  // An Attend that manages readers lists reader scans only, or the followed
+  // reader's only, so a busy event's phone scans can't crowd them out of the
+  // latest it sends. An older one lists every scan, and reader scans are
+  // sorted out of them here.
+  const narrowed = attendManagesReaders(event);
+  // A reader Attend can't be asked for by name is picked out of the latest
+  // reader scans instead, and then an empty screen doesn't mean it has none.
+  const askedExactly = narrowed && (!view.reader || !feedFilter(view.reader, true).readersOnly);
+  const { scans, seenReaders, status, retry } = useReaderFeed({
+    eventId,
+    scanContextId,
+    reader: view.reader,
+    narrowed,
+    active,
+  });
   // The readers paired in Attend, so one that hasn't scanned anyone yet can
   // be followed, under the name Attend has for it now. They change rarely,
   // and a failure only means the picker lists the readers that have scanned.
   const { readers: paired } = useReaders({ eventId, active, intervalMs: PAIRED_READERS_INTERVAL_MS });
   const readers = useMemo(
-    () => listReaders(scans, names, view.reader, paired ?? []),
-    [scans, names, view.reader, paired]
+    () => listReaders(scans, names, view.reader, paired ?? [], seenReaders),
+    [scans, names, view.reader, paired, seenReaders]
   );
   const readerLabels = useMemo(
     () => new Map(readers.map(reader => [reader.key, reader.label])),
@@ -381,8 +397,8 @@ export function ReaderMonitorScreen({ route, navigation }: Props) {
   ) : (
     <View style={styles.emptyCard}>
       <EmptyState
-        title={health === 'live' ? 'No recent reader scans' : 'No scans to show'}
-        message={emptyMessage(health, followedReader, scanContextName)}
+        title={health === 'live' ? (askedExactly ? 'No reader scans yet' : 'No recent reader scans') : 'No scans to show'}
+        message={emptyMessage(health, followedReader, scanContextName, askedExactly)}
         action={
           health === 'live'
             ? <Button title="Set up a reader" icon="hardware-chip-outline" onPress={() => navigation.navigate('Readers')} />
@@ -479,14 +495,22 @@ const ScanHistory = React.memo(function ScanHistory({
   );
 });
 
-function emptyMessage(health: FeedHealth, reader: string | null, scanPoint: string | null): string {
+function emptyMessage(
+  health: FeedHealth,
+  reader: string | null,
+  scanPoint: string | null,
+  /** Whether Attend was asked for exactly these scans, so none means none. */
+  narrowed: boolean
+): string {
   if (health !== 'live') {
     return 'This screen isn’t up to date, so it can’t say whether anyone has scanned.';
   }
   const where = scanPoint ? ` at ${scanPoint}` : '';
-  const who = reader ? `from ${reader}` : 'from a reader';
+  const none = narrowed
+    ? `${reader ? `${reader} hasn’t` : 'No reader has'} recorded a scan${where} yet.`
+    : `None of the latest scans${where} came ${reader ? `from ${reader}` : 'from a reader'}.`;
   return (
-    `None of the latest scans${where} came ${who}. This screen is live: a scan shows here within a couple of `
+    `${none} This screen is live: a scan shows here within a couple of `
     + 'seconds of a reader recording it. A reader with no connection holds its scans and says so on its own '
     + 'screen; they show here, marked as sent late, once it is back online.'
   );

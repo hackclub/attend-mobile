@@ -81,12 +81,19 @@ jest.mock('../../hooks/useEventScanContexts', () => ({
     isLoading: false,
   }),
 }));
+const mockEvent: { id: string; name: string; can_manage_readers?: boolean } = { id: 'evt-1', name: 'Parthenon' };
 jest.mock('../../context/AppContext', () => ({
-  useApp: () => ({ state: { currentEvent: { id: 'evt-1', name: 'Parthenon' } } }),
+  useApp: () => ({ state: { currentEvent: mockEvent } }),
 }));
 
-const mockFeed: { scans: ReaderScan[]; status: FeedStatus; retry: jest.Mock } = {
+const mockFeed: {
+  scans: ReaderScan[];
+  seenReaders: { key: string; name: string | null }[];
+  status: FeedStatus;
+  retry: jest.Mock;
+} = {
   scans: [],
+  seenReaders: [],
   status: { lastSuccessAt: null, consecutiveFailures: 0, forbidden: false, isConnected: true },
   retry: jest.fn(),
 };
@@ -227,7 +234,9 @@ beforeEach(() => {
   mockAccess.canViewParticipantRecords = true;
   mockAuthenticate.mockResolvedValue(true);
   mockFeed.scans = [];
+  mockFeed.seenReaders = [];
   mockFeed.status = { lastSuccessAt: null, consecutiveFailures: 0, forbidden: false, isConnected: true };
+  delete mockEvent.can_manage_readers;
   for (const key of Object.keys(mockPeople)) delete mockPeople[key];
   mockPaired.readers = null;
   jest.mocked(getReaderMonitorView).mockResolvedValue(null);
@@ -583,5 +592,86 @@ describe('the scans', () => {
     const options = mockUseReaderParticipants.mock.calls.at(-1)?.[0] as { scans: ReaderScan[]; visible: ReaderScan[] };
     expect(options.scans).toHaveLength(3);
     expect(options.visible.map(item => item.id)).toEqual(['s2']);
+  });
+});
+
+describe('on an Attend that narrows the scan list by reader', () => {
+  const DOOR_2 = '11111111-2222-4333-8444-555555555555';
+
+  beforeEach(() => {
+    mockEvent.can_manage_readers = true;
+  });
+
+  it('asks for reader scans only, and for the followed reader’s once one is chosen', async () => {
+    busyDoors();
+    mockPaired.readers = [{ id: DOOR_2, name: 'Lunch line' }];
+    const tree = await renderScreen();
+    expect(lastFeedOptions()).toMatchObject({ narrowed: true, reader: null });
+
+    await press(tree, 'Lunch line');
+
+    expect(lastFeedOptions()).toMatchObject({ narrowed: true, reader: `id:${DOOR_2}` });
+  });
+
+  it('asks an Attend that can’t for nothing it wouldn’t understand', async () => {
+    delete mockEvent.can_manage_readers;
+
+    await renderScreen({ reader: 'door-1' });
+
+    expect(lastFeedOptions()).toMatchObject({ narrowed: false });
+  });
+
+  it('follows a reader whether or not the role can manage readers', async () => {
+    mockEvent.can_manage_readers = false;
+
+    await renderScreen();
+
+    expect(lastFeedOptions()).toMatchObject({ narrowed: true });
+  });
+
+  it('says outright that no reader has scanned, since Attend was asked for exactly that', async () => {
+    mockFeed.status = live();
+
+    const shown = texts(await renderScreen());
+
+    expect(shown).toContain('No reader scans yet');
+    expect(shown.join(' ')).toContain('No reader has recorded a scan yet. This screen is live');
+    expect(shown.join(' ')).not.toContain('None of the latest scans');
+  });
+
+  it('says the followed reader has recorded nothing, by the name staff know it by', async () => {
+    mockFeed.status = live();
+    mockPaired.readers = [{ id: DOOR_2, name: 'Lunch line' }];
+
+    const shown = texts(await renderScreen({ reader: `id:${DOOR_2}` })).join(' ');
+
+    expect(shown).toContain('Lunch line hasn’t recorded a scan yet.');
+  });
+
+  it('claims no more than before about a reader it couldn’t ask Attend for by name', async () => {
+    mockFeed.status = live();
+
+    const shown = texts(await renderScreen({ reader: 'id:not-an-attend-id' }));
+
+    expect(shown).toContain('No recent reader scans');
+    expect(shown.join(' ')).toContain('None of the latest scans came from');
+  });
+
+  it('keeps the other readers in the picker while one is followed', async () => {
+    // Following Door 2, the feed holds Door 2's scans and nobody else's.
+    mockPeople['reg-sam'] = person('reg-sam', 'Sam Okafor');
+    mockFeed.scans = [{ ...scan('s2', 'reg-sam', `id:${DOOR_2}`, 20), readerName: 'Lunch line' }];
+    mockFeed.seenReaders = [
+      { key: `id:${DOOR_2}`, name: 'Lunch line' },
+      { key: 'door-1', name: null },
+      { key: 'id:99999999-2222-4333-8444-555555555555', name: 'Side door' },
+    ];
+    mockFeed.status = live();
+
+    const tree = await renderScreen({ reader: `id:${DOOR_2}` });
+
+    expect(texts(tree)).toEqual(expect.arrayContaining(['All readers', 'Lunch line', 'door-1', 'Side door']));
+    await press(tree, 'door-1');
+    expect(lastFeedOptions()).toMatchObject({ reader: 'door-1' });
   });
 });

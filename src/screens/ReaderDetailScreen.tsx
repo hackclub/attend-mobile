@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useEventScanContexts } from '../hooks/useEventScanContexts';
 import { useForeground, useNow } from '../hooks/useForeground';
-import { useReaders } from '../hooks/useReaders';
+import { useReader } from '../hooks/useReaders';
 import {
   Button,
   EmptyState,
@@ -26,7 +26,10 @@ import {
   READER_NAME_MAX_LENGTH,
   READER_PICKUP_SECONDS,
   agoInWords,
+  attendManagesReaders,
   canChangeReaders,
+  eventUsesFreedomWaivers,
+  eventUsesGroups,
   formatUptime,
   freedomWaiverSwitch,
   hasQueuedScans,
@@ -73,7 +76,12 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
   const { contexts, isLoading: contextsLoading } = useEventScanContexts(event?.id);
   const active = useForeground();
   const now = useNow(active);
-  const { readers, error: loadError, refresh, put, remove } = useReaders({ eventId: event?.id, active });
+  const { reader, gone: notThisEvents, error: loadError, refresh, put } = useReader({
+    eventId: event?.id,
+    readerId,
+    active,
+    single: attendManagesReaders(event),
+  });
 
   // Null until staff change something, so the form follows what Attend says.
   const [edit, setEdit] = useState<ReaderForm | null>(null);
@@ -83,7 +91,6 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
   const [moveTo, setMoveTo] = useState<string | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
 
-  const reader = readers?.find(item => item.id === readerId) ?? null;
   const canChange = canChangeReaders(event);
   const waiver = freedomWaiverSwitch(event, user);
 
@@ -149,7 +156,7 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
   }
 
   if (!reader || !form) {
-    if (readers) {
+    if (notThisEvents) {
       return (
         <EmptyState
           title="This reader isn’t paired to this event"
@@ -223,7 +230,6 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
   const move = async (to: { id: string; name: string }) => {
     const updated = await send('move', { move_to_event_id: to.id }, 'move this reader');
     if (!updated) return;
-    remove(reader.id);
     setGone({ how: 'moved', name: updated.name || reader.name, to: to.name });
   };
 
@@ -247,7 +253,6 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
     setFailure(null);
     try {
       await api.unpairReader(event.id, reader.id);
-      remove(reader.id);
       setGone({ how: 'unpaired', name: reader.name });
     } catch (error) {
       setFailure(readerErrorMessage(error, 'unpair this reader', 'change'));
@@ -429,6 +434,9 @@ export function ReaderDetailScreen({ navigation, route }: Props) {
                 errors={errors}
                 waiver={waiver}
                 waiverIsOn={waiverIsOn}
+                eventName={event.name}
+                usesGroups={eventUsesGroups(event)}
+                usesFreedomWaivers={eventUsesFreedomWaivers(event)}
               />
 
               <View style={styles.actions}>

@@ -17,13 +17,18 @@ export interface ReaderScanId {
   scanId: string;
 }
 
+/** Whether this is a slug a reader could scan under, as Attend checks it. */
+export function isReaderSlug(value: string | null | undefined): value is string {
+  return !!value && value.length <= READER_SLUG_MAX_LENGTH && READER_SLUG.test(value);
+}
+
 /** Reads a reader's scan id. Null for a scan a reader didn't make. */
 export function parseReaderScanId(clientScanId?: string | null): ReaderScanId | null {
   if (!clientScanId) return null;
   const [prefix, reader, ...rest] = clientScanId.split(':');
   const scanId = rest.join(':');
   if (prefix !== READER_SCAN_PREFIX || !reader || !scanId) return null;
-  if (reader.length > READER_SLUG_MAX_LENGTH || !READER_SLUG.test(reader)) return null;
+  if (!isReaderSlug(reader)) return null;
   if (/\s/.test(scanId)) return null;
   return { reader, scanId };
 }

@@ -135,6 +135,31 @@ describe('useReaderParticipants', () => {
     expect(refreshParticipants).not.toHaveBeenCalled();
   });
 
+  it('still brings the record up to date for a scan Attend already called the first', async () => {
+    const a = { ...scan('a'), firstInContext: true, firstScannedAt: '2026-12-28T10:00:00Z' };
+    const fresh = person('reg-a', a.scannedAt, '2026-12-28T10:00:00Z');
+    // Fetched before the scan: what it says about the person may be old too.
+    mockApp.state = { participants: [person('reg-a')] };
+    refreshParticipants.mockResolvedValue([fresh]);
+
+    await render({ scans: [a] });
+    await advance(0);
+
+    expect(refreshParticipants).toHaveBeenCalledTimes(1);
+    expect(mockApp.updateParticipant).toHaveBeenCalledWith(fresh);
+  });
+
+  it('asks nothing for a scan Attend called a repeat, of someone the roster lists', async () => {
+    const a = { ...scan('a'), firstInContext: false, firstScannedAt: '2026-12-28T09:00:00Z' };
+    mockApp.state = { participants: [person('reg-a')] };
+
+    await render({ scans: [a] });
+    await advance(10_000);
+
+    expect(read().isLookingUp(a)).toBe(false);
+    expect(refreshParticipants).not.toHaveBeenCalled();
+  });
+
   it('refreshes the roster once for a batch of new scans and passes on what changed', async () => {
     const a = scan('a');
     const b = scan('b');

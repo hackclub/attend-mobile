@@ -26,11 +26,25 @@ export const RESULT_SECONDS_MAX = 30;
 // --- Who may do what ------------------------------------------------------
 
 /**
- * Whether Attend lets this role pair, change and unpair the event's readers:
- * any role on the event but read-only. A role the app wasn't told is not a
- * refusal; Attend answers for itself then.
+ * Whether Attend said, with the event, that it manages readers the way this
+ * build asks it to. The answer for one reader, refusing a pairing code and
+ * the scan list's reader filters all arrived together with
+ * `can_manage_readers`, so an event that carries it comes from an Attend that
+ * has them. Without it the app keeps to the requests every Attend with
+ * readers answers.
  */
-export function canChangeReaders(event?: Pick<Event, 'role'> | null): boolean {
+export function attendManagesReaders(event?: Pick<Event, 'can_manage_readers'> | null): boolean {
+  return typeof event?.can_manage_readers === 'boolean';
+}
+
+/**
+ * Whether Attend lets this person pair, change, move and unpair the event's
+ * readers, and refuse a pairing code. Attend's own answer when it gave one.
+ * Otherwise any role on the event but read-only; a role the app wasn't told
+ * is not a refusal, and Attend answers for itself then.
+ */
+export function canChangeReaders(event?: Pick<Event, 'role' | 'can_manage_readers'> | null): boolean {
+  if (typeof event?.can_manage_readers === 'boolean') return event.can_manage_readers;
   return event?.role !== 'read_only';
 }
 
@@ -38,15 +52,20 @@ export type WaiverSwitch = 'allowed' | 'refused' | 'unknown';
 
 /**
  * Whether this person may switch a reader's freedom waiver display on at this
- * event. Attend allows it for safeguarding leads and global admins only, the
- * same people it sends safeguarding details to, which is what
- * `can_view_sensitive_data` says. `unknown` when Attend hasn't said either
- * way; it refuses the change itself then, and the app shows why.
+ * event. Attend's own answer when it gave one
+ * (`can_show_freedom_waiver_on_readers`). Otherwise what it allows:
+ * safeguarding leads and global admins only, the same people it sends
+ * safeguarding details to, which is what `can_view_sensitive_data` says.
+ * `unknown` when Attend hasn't said either way; it refuses the change itself
+ * then, and the app shows why.
  */
 export function freedomWaiverSwitch(
-  event?: Pick<Event, 'role' | 'can_view_sensitive_data'> | null,
+  event?: Pick<Event, 'role' | 'can_view_sensitive_data' | 'can_show_freedom_waiver_on_readers'> | null,
   user?: Pick<User, 'global_admin'> | null
 ): WaiverSwitch {
+  if (typeof event?.can_show_freedom_waiver_on_readers === 'boolean') {
+    return event.can_show_freedom_waiver_on_readers ? 'allowed' : 'refused';
+  }
   if (user?.global_admin === true) return 'allowed';
   if (typeof event?.can_view_sensitive_data === 'boolean') {
     return event.can_view_sensitive_data ? 'allowed' : 'refused';
@@ -55,8 +74,27 @@ export function freedomWaiverSwitch(
   return 'unknown';
 }
 
+/**
+ * Whether the event uses groups, so a reader's "show groups" setting does
+ * anything there. Null when Attend hasn't said.
+ */
+export function eventUsesGroups(event?: Pick<Event, 'groups_enabled'> | null): boolean | null {
+  return typeof event?.groups_enabled === 'boolean' ? event.groups_enabled : null;
+}
+
+/**
+ * Whether the event uses freedom waivers, so a reader's freedom waiver
+ * display shows anything there. Null when Attend hasn't said. It says
+ * nothing about any one person.
+ */
+export function eventUsesFreedomWaivers(
+  event?: Pick<Event, 'freedom_waivers_enabled'> | null
+): boolean | null {
+  return typeof event?.freedom_waivers_enabled === 'boolean' ? event.freedom_waivers_enabled : null;
+}
+
 /** The other events a reader could be moved to: the ones this person can change. */
-export function moveDestinations<T extends Pick<Event, 'id' | 'name' | 'role'>>(
+export function moveDestinations<T extends Pick<Event, 'id' | 'name' | 'role' | 'can_manage_readers'>>(
   events: T[],
   currentEventId: string
 ): T[] {
