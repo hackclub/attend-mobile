@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ParticipantAvatar } from './ParticipantAvatar';
+import { safetyAlerts } from '../services/safetyAlerts';
 import type { ScannerOutcome, ScannerResult } from '../services/scannerCore';
 import { colors } from '../theme/colors';
 
@@ -133,22 +134,7 @@ export function ScannerResultCard({
     onPanResponderTerminate: settleBack,
     onPanResponderTerminationRequest: () => false,
   }), [releaseOrSettle, settleBack, translateY]);
-  const alerts = participant ? [
-    participant.has_anaphylaxis_risk
-      ? { key: 'anaphylaxis', icon: 'medical', label: 'Anaphylaxis risk', color: colors.red }
-      : null,
-    participant.requires_refrigeration
-      ? { key: 'refrigeration', icon: 'snow', label: 'Medication refrigeration', color: colors.blue }
-      : null,
-    participant.high_support_flag
-      ? { key: 'support', icon: 'people', label: 'High support', color: colors.orange }
-      : null,
-  ].filter(Boolean) as Array<{
-    key: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-    color: string;
-  }> : [];
+  const alerts = participant ? safetyAlerts(participant) : [];
 
   useEffect(() => {
     if (!isFinal) return;
@@ -251,7 +237,7 @@ export function ScannerResultCard({
         <View style={styles.alerts} accessibilityLabel="Safety alerts">
           {alerts.map(alert => (
             <View key={alert.key} style={styles.alertItem}>
-              <Ionicons name={alert.icon} size={18} color={alert.color} />
+              <Ionicons name={alert.icon} size={18} color={colors[alert.tone]} />
               <Text style={styles.alertText}>{alert.label}</Text>
             </View>
           ))}

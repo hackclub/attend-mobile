@@ -89,6 +89,18 @@ export interface Event {
   // Whether the incident log answers for this role (any role on the event
   // itself; series membership alone doesn't count).
   can_view_incidents?: boolean;
+  // Check-in readers. Whether this person may pair, change, move and unpair
+  // the event's readers and refuse a pairing code, and whether they may
+  // switch a reader's freedom waiver display on. An Attend that sends these
+  // also answers for one reader, refuses pairing codes and filters the scan
+  // list by reader; one that sends neither may do none of that.
+  can_manage_readers?: boolean;
+  can_show_freedom_waiver_on_readers?: boolean;
+  // Whether the event uses groups and freedom waivers at all. Without them a
+  // reader's show_group and show_freedom_waiver settings do nothing. Neither
+  // says anything about a person.
+  groups_enabled?: boolean;
+  freedom_waivers_enabled?: boolean;
 }
 
 export interface EmergencyContact {
@@ -334,6 +346,12 @@ export interface Participant {
   // Scans by context
   scans_by_context?: ScanByContext[];
 
+  // The event's groups this person is in, in the event's order. A scan's own
+  // response carries it, and so do the roster and the participant record on
+  // an Attend that sends it there; absent means "not told", never "in no
+  // group". Empty at an event that doesn't use groups.
+  groups?: ParticipantGroup[];
+
   // Detailed fields (only present when fetched via show endpoint)
   personal?: PersonalDetails;
   accommodation?: Accommodation;
@@ -351,6 +369,13 @@ export interface Participant {
   
   // Timestamp
   updated_at?: string;
+}
+
+export interface ParticipantGroup {
+  id?: string;
+  name: string;
+  // "#rrggbb", or null when the group has no colour.
+  color?: string | null;
 }
 
 export interface ScanContext {
@@ -399,7 +424,118 @@ export interface RemoteScan {
   client_scan_id?: string | null;
   source?: ScanSource;
   scan_context?: ScanContext | null;
+  // The check-in reader that made the scan, when it is one paired in Attend.
+  // Null for a scan a person made, and absent on servers that predate it.
+  reader?: ReaderRef | null;
+  // Whether this is the person's first scan at its scan point, going by when
+  // each scan happened, and when that first scan was. Both say where the scan
+  // stood when the list was fetched: a scan stops being the first when an
+  // earlier one arrives late, and becomes the first when the one before it is
+  // undone. Absent on servers that predate them.
+  first_scan_in_context?: boolean;
+  first_scanned_at?: string;
   created_at: string;
+}
+
+/** A check-in reader as a scan names it. */
+export interface ReaderRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * What staff have set for a check-in reader. A key that is missing is one
+ * nobody set: the device keeps its own default for it, so missing is never
+ * false or zero.
+ */
+export interface ReaderSettings {
+  /** 0 (off) to 10000 (full). */
+  brightness?: number;
+  beep?: boolean;
+  /** What the reader does with a scan while it has no connection. */
+  offline?: 'queue' | 'reject';
+  /** On unless switched off. */
+  show_group?: boolean;
+  /** Off unless switched on, and only some roles may switch it on. */
+  show_freedom_waiver?: boolean;
+  /** 0.5 to 30. */
+  result_seconds?: number;
+}
+
+/** A settings change: only the keys that change, with null to clear one. */
+export type ReaderSettingsPatch = { [K in keyof ReaderSettings]?: ReaderSettings[K] | null };
+
+export type ReaderNfcState = 'starting' | 'ready' | 'offline';
+
+/** A check-in reader paired to an event, as Attend describes it to staff. */
+export interface Reader {
+  id: string;
+  name: string;
+  event_id: string;
+  /** Null when its scan point was deleted; it needs another before it can scan. */
+  scan_context?: { id: string; name: string; checks_in?: boolean } | null;
+  settings?: ReaderSettings | null;
+  // What the device says about itself. Attend stores it as sent and checks
+  // none of it.
+  hardware?: string | null;
+  serial?: string | null;
+  firmware_version?: string | null;
+  paired_at?: string | null;
+  paired_by?: { id: string; name: string } | null;
+  /** Whose name its scans are recorded under. */
+  operator?: { id: string; name: string } | null;
+  status?: 'active' | 'suspended' | (string & {});
+  /** Why it is suspended, worded for the reader's public screen. */
+  status_message?: string | null;
+  /** Whether it reported in within the last minute. */
+  online?: boolean;
+  last_seen_at?: string | null;
+  /** Scans it held and hadn't sent, as of last_seen_at. */
+  queued_scans?: number | null;
+  nfc?: ReaderNfcState | (string & {}) | null;
+  uptime_seconds?: number | null;
+}
+
+/** A reader waiting to be paired, as the reader itself reported it. */
+export interface ReaderPairing {
+  user_code: string;
+  hardware?: string | null;
+  serial?: string | null;
+  firmware_version?: string | null;
+  /** Seconds left to approve it. */
+  expires_in?: number;
+  /**
+   * Readers paired right now that report the same hardware and serial, at
+   * events this person can open. Most likely the same device, about to be
+   * listed twice. Empty doesn't mean the serial is paired nowhere, and absent
+   * means an Attend that doesn't say.
+   */
+  already_paired?: PairedReaderRef[];
+}
+
+/** A paired reader as a pairing lookup names it. */
+export interface PairedReaderRef {
+  id: string;
+  name: string;
+  event_id: string;
+  event_name: string;
+}
+
+export interface PairReaderInput {
+  user_code: string;
+  name: string;
+  /** Left out, Attend uses the event's check-in scan point. */
+  scan_context_id?: string;
+  settings?: ReaderSettings;
+}
+
+/** A change to a reader. Only what changes is sent. */
+export interface ReaderUpdate {
+  name?: string;
+  scan_context_id?: string;
+  settings?: ReaderSettingsPatch;
+  take_over?: true;
+  move_to_event_id?: string;
 }
 
 export type ScanSource = 'qr' | 'nfc' | 'manual';
@@ -437,6 +573,12 @@ export interface ScansSyncPage {
   // verbatim, never round-trip it through Date.
   synced_at: string;
   has_more: boolean;
+  // With `since`: the ids of scans deleted since then (undone by staff, or
+  // gone with their registration or scan point). Not narrowed by the other
+  // filters, and it reaches back a little before `since`, so an id can come
+  // more than once. Always empty without `since`, and on servers that predate
+  // it.
+  removed_scan_ids: string[];
 }
 
 export interface ApiResponse<T> {
@@ -489,6 +631,13 @@ export type RootStackParamList = {
   InboxMessage: { messageId: string };
   IncidentReport: undefined;
   IdCheck: { participant: Participant; eventId: string };
+  // Live view of who is scanning at the event's PROXmobil3 readers. `reader`
+  // is a reader's slug; without it the monitor follows what it last did.
+  ReaderMonitor: { reader?: string; scanContextId?: string } | undefined;
+  ReaderSetup: undefined;
+  Readers: undefined;
+  ReaderPair: undefined;
+  ReaderDetail: { readerId: string };
   KioskSetup: { scanContextId?: string; scanContextName?: string };
   Kiosk: {
     pin: string;

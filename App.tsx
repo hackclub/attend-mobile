@@ -23,6 +23,11 @@ import { KioskScreen } from './src/screens/KioskScreen';
 import { MyTicketsScreen } from './src/screens/MyTicketsScreen';
 import { TicketDetailScreen } from './src/screens/TicketDetailScreen';
 import { IncidentListScreen } from './src/screens/IncidentListScreen';
+import { ReaderMonitorScreen } from './src/screens/ReaderMonitorScreen';
+import { ReaderSetupScreen } from './src/screens/ReaderSetupScreen';
+import { ReadersScreen } from './src/screens/ReadersScreen';
+import { ReaderPairScreen } from './src/screens/ReaderPairScreen';
+import { ReaderDetailScreen } from './src/screens/ReaderDetailScreen';
 import { IncidentDetailScreen } from './src/screens/IncidentDetailScreen';
 import { IncidentFormScreen } from './src/screens/IncidentFormScreen';
 import { IncidentReportScreen } from './src/screens/IncidentReportScreen';
@@ -245,6 +250,11 @@ function RootNavigator() {
           <Stack.Screen name="MessagePreview" component={MessagePreviewScreen} options={header('Preview & send')} />
           <Stack.Screen name="Inbox" component={InboxScreen} options={header('Messages')} />
           <Stack.Screen name="InboxMessage" component={InboxMessageScreen} options={header('Message')} />
+          <Stack.Screen name="ReaderMonitor" component={ReaderMonitorScreen} options={header('Reader monitor')} />
+          <Stack.Screen name="ReaderSetup" component={ReaderSetupScreen} options={header('Reader setup')} />
+          <Stack.Screen name="Readers" component={ReadersScreen} options={header('Readers')} />
+          <Stack.Screen name="ReaderPair" component={ReaderPairScreen} options={header('Pair a reader')} />
+          <Stack.Screen name="ReaderDetail" component={ReaderDetailScreen} options={header('Reader')} />
           {user?.global_admin ? (
             <Stack.Screen
               name="IdCheck"

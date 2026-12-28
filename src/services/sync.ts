@@ -228,7 +228,8 @@ class SyncService {
    * has_more is false, following synced_at as the next cursor. Pages within
    * a window are oldest-first; merging is by scan id, so ordering and
    * boundary-scan re-delivery are both harmless. The cursor is kept as the
-   * verbatim server string to preserve fractional seconds.
+   * verbatim server string to preserve fractional seconds. A page also lists
+   * the scans deleted since the cursor, which leave the cache.
    */
   async syncScans(
     eventId: string,
@@ -245,6 +246,11 @@ class SyncService {
 
       for (const scan of response.scans) {
         byId.set(scan.id, scan);
+      }
+      // Scans deleted since the last sync (undone, mostly). Only an Attend
+      // that lists them sends any.
+      for (const id of response.removed_scan_ids ?? []) {
+        byId.delete(id);
       }
 
       hasMore = !!cursor && response.has_more;
@@ -373,6 +379,8 @@ class SyncService {
           key.startsWith('participant_full_sync_') ||
           key.startsWith('scan_contexts_') ||
           key.startsWith('checkin_codes_') ||
+          key.startsWith('reader_names_') ||
+          key.startsWith('reader_monitor_view_') ||
           (key === STORAGE_KEYS.PENDING_SCANS && !options.keepPendingScans) ||
           key === STORAGE_KEYS.LAST_SYNC ||
           key === STORAGE_KEYS.EVENTS ||

@@ -37,8 +37,8 @@ function scan(id: string, createdAt: string): RemoteScan {
   };
 }
 
-function page(scans: RemoteScan[], syncedAt: string, hasMore: boolean): ScansSyncPage {
-  return { scans, synced_at: syncedAt, has_more: hasMore };
+function page(scans: RemoteScan[], syncedAt: string, hasMore: boolean, removed: string[] = []): ScansSyncPage {
+  return { scans, synced_at: syncedAt, has_more: hasMore, removed_scan_ids: removed };
 }
 
 function participant(overrides: Partial<Participant> = {}): Participant {
@@ -389,6 +389,36 @@ describe('syncService.syncScans', () => {
 
     const scans = await syncService.syncScans(EVENT_ID);
     expect(scans.map(s => s.id).sort()).toEqual(['a', 'b']);
+  });
+
+  it('drops a cached scan Attend says was deleted, and keeps the rest', async () => {
+    await asyncStorage.set(STORAGE_KEYS.SCANS(EVENT_ID), [
+      scan('a', '2026-07-08T09:00:00.000000Z'),
+      scan('undone', '2026-07-08T09:10:00.000000Z'),
+    ]);
+    await asyncStorage.set(STORAGE_KEYS.SCAN_SYNC_CURSOR(EVENT_ID), '2026-07-08T09:15:00.000000Z');
+
+    mockGetScans.mockResolvedValueOnce(
+      // The list covers the whole event, so most ids were never cached here.
+      page([scan('b', '2026-07-08T09:30:00.000000Z')], '2026-07-08T09:45:00.000000Z', false, ['undone', 'never-cached'])
+    );
+
+    const scans = await syncService.syncScans(EVENT_ID);
+
+    expect(scans.map(s => s.id).sort()).toEqual(['a', 'b']);
+    const cached = await asyncStorage.get<RemoteScan[]>(STORAGE_KEYS.SCANS(EVENT_ID));
+    expect(cached?.map(s => s.id).sort()).toEqual(['a', 'b']);
+  });
+
+  it('keeps every cached scan when an older Attend lists no deletions', async () => {
+    await asyncStorage.set(STORAGE_KEYS.SCANS(EVENT_ID), [scan('a', '2026-07-08T09:00:00.000000Z')]);
+    await asyncStorage.set(STORAGE_KEYS.SCAN_SYNC_CURSOR(EVENT_ID), '2026-07-08T09:15:00.000000Z');
+
+    mockGetScans.mockResolvedValueOnce(
+      { scans: [], synced_at: '2026-07-08T09:45:00.000000Z', has_more: false } as unknown as ScansSyncPage
+    );
+
+    expect((await syncService.syncScans(EVENT_ID)).map(s => s.id)).toEqual(['a']);
   });
 
   it('stops if the server reports has_more but the cursor does not advance', async () => {

@@ -30,6 +30,10 @@ import type {
   ParticipantsSyncPage,
   ScanContext,
   ScansSyncPage,
+  PairReaderInput,
+  Reader,
+  ReaderPairing,
+  ReaderUpdate,
   Ticket,
   User,
 } from '../types';
@@ -328,16 +332,142 @@ class ApiClient {
     };
   }
 
-  async getScans(eventId: string, since?: string): Promise<ScansSyncPage> {
-    const query = since ? `?since=${encodeURIComponent(since)}` : '';
+  /**
+   * Scans recorded for an event. With `since` (a `synced_at` from an earlier
+   * page, verbatim) it returns what came after it, oldest first; without, the
+   * latest scans. `scanContextId` narrows either to one scan point.
+   *
+   * `readersOnly`, `readerId` and `readerSlug` narrow it to scans check-in
+   * readers made, one paired reader's, or one token reader's. Only an Attend
+   * that manages readers knows them: an older one ignores them and answers
+   * with every scan, and Attend refuses a `readerId` that isn't an id or a
+   * `readerSlug` that isn't a slug.
+   */
+  async getScans(
+    eventId: string,
+    since?: string,
+    options: {
+      scanContextId?: string | null;
+      readersOnly?: boolean;
+      readerId?: string;
+      readerSlug?: string;
+      signal?: AbortSignal;
+      timeoutMs?: number;
+    } = {}
+  ): Promise<ScansSyncPage> {
+    const params: string[] = [];
+    if (since) params.push(`since=${encodeURIComponent(since)}`);
+    if (options.scanContextId) {
+      params.push(`scan_context_id=${encodeURIComponent(options.scanContextId)}`);
+    }
+    if (options.readersOnly) params.push('readers_only=true');
+    if (options.readerId) params.push(`reader_id=${encodeURIComponent(options.readerId)}`);
+    if (options.readerSlug) params.push(`reader_slug=${encodeURIComponent(options.readerSlug)}`);
+    const query = params.length ? `?${params.join('&')}` : '';
     const response = await this.request<Partial<ScansSyncPage>>(
-      `/api/v1/events/${eventId}/scans${query}`
+      `/api/v1/events/${eventId}/scans${query}`,
+      { signal: options.signal },
+      options.timeoutMs
     );
     return {
       scans: response.scans ?? [],
       synced_at: response.synced_at ?? '',
       has_more: response.has_more ?? false,
+      removed_scan_ids: response.removed_scan_ids ?? [],
     };
+  }
+
+  // Check-in readers paired in Attend. A reader starts a pairing itself and
+  // shows a short code; staff look the code up, then approve it for an event.
+
+  /**
+   * Which reader is waiting with a pairing code, as the reader described
+   * itself. Attend ignores case, hyphens and spaces in the code.
+   */
+  async getReaderPairing(
+    userCode: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<ReaderPairing> {
+    const response = await this.request<{ pairing?: ReaderPairing }>(
+      `/api/v1/reader_pairings/${encodeURIComponent(userCode)}`,
+      { signal: options.signal }
+    );
+    if (!response.pairing) throw new Error('Attend didn’t describe a reader for that code.');
+    return response.pairing;
+  }
+
+  /**
+   * Refuses the pairing a reader is showing a code for: the code stops
+   * working, and the reader starts over with a new one. 404 when nothing is
+   * waiting with the code any more.
+   */
+  async denyReaderPairing(userCode: string): Promise<void> {
+    await this.request(
+      `/api/v1/reader_pairings/${encodeURIComponent(userCode)}/deny`,
+      { method: 'POST' }
+    );
+  }
+
+  /** The event's paired readers, by name, with what each last reported. */
+  async getReaders(
+    eventId: string,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<Reader[]> {
+    const response = await this.request<{ readers?: Reader[] }>(
+      `/api/v1/events/${eventId}/readers`,
+      { signal: options.signal },
+      options.timeoutMs
+    );
+    return response.readers ?? [];
+  }
+
+  /**
+   * One paired reader, as the list returns it. 404 for a reader that was
+   * unpaired or belongs to another event.
+   */
+  async getReader(
+    eventId: string,
+    readerId: string,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<Reader> {
+    const response = await this.request<{ reader?: Reader }>(
+      `/api/v1/events/${eventId}/readers/${encodeURIComponent(readerId)}`,
+      { signal: options.signal },
+      options.timeoutMs
+    );
+    if (!response.reader) throw new Error('Attend didn’t describe that reader.');
+    return response.reader;
+  }
+
+  /**
+   * Approves the pairing a reader is showing the code for. The caller becomes
+   * the reader's operator: its scans are recorded under their name.
+   */
+  async pairReader(eventId: string, input: PairReaderInput): Promise<Reader> {
+    const response = await this.request<{ reader?: Reader }>(
+      `/api/v1/events/${eventId}/readers`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+    if (!response.reader) throw new Error('Attend didn’t confirm the pairing.');
+    return response.reader;
+  }
+
+  /**
+   * Renames a reader, changes its scan point or settings, takes it over, or
+   * moves it to another event. After a move it is found under that event.
+   */
+  async updateReader(eventId: string, readerId: string, update: ReaderUpdate): Promise<Reader> {
+    const response = await this.request<{ reader?: Reader }>(
+      `/api/v1/events/${eventId}/readers/${readerId}`,
+      { method: 'PATCH', body: JSON.stringify(update) }
+    );
+    if (!response.reader) throw new Error('Attend didn’t confirm the change.');
+    return response.reader;
+  }
+
+  /** Unpairs a reader. Scans it hasn't sent yet are lost. */
+  async unpairReader(eventId: string, readerId: string): Promise<void> {
+    await this.request(`/api/v1/events/${eventId}/readers/${readerId}`, { method: 'DELETE' });
   }
 
   async createScan(
