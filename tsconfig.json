@@ -2,6 +2,8 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./.expo/typecheck.tsbuildinfo",
     "paths": {
       "@/*": [
         "./src/*"

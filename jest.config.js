@@ -4,7 +4,11 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   transform: {
-    '^.+\\.tsx?$': ['ts-jest', { tsconfig: { jsx: 'react-jsx' } }],
+    // Type-check the project once with npm run typecheck.
+    '^.+\\.tsx?$': [
+      'ts-jest',
+      { tsconfig: { jsx: 'react-jsx', isolatedModules: true, rootDir: '.' } },
+    ],
     // @noble ships ESM only; Babel turns it into something Jest can load.
     '^.+\\.js$': 'babel-jest',
   },

@@ -8,7 +8,7 @@ Built with Expo / React Native, with native Swift modules for Live Activities an
 
 **For organizers:**
 
-- **QR check-in** — scan participant QR codes (`attend:P:{uuid}`) for instant check-in
+- **QR check-in** — scan participant QR codes (`attend:P:{uuid}`) for instant check-in, with a light toggle in the scanner and kiosk for dim venues
 - **NFC badges** — write and scan NFC badges for tap-to-check-in
 - **Offline-first** — scans queue locally when offline and sync automatically when connectivity returns
 - **Participant search & filtering** — Airtable-style filtering across the participant list, with medical alerts (anaphylaxis risk, high support needs) surfaced prominently
@@ -18,12 +18,14 @@ Built with Expo / React Native, with native Swift modules for Live Activities an
 - **Biometric lock** — Face ID / Touch ID gate on sensitive participant information
 - **Incident log** — log, edit, comment on and escalate event incidents to Hack Club HQ, with the same role-based visibility as the web
 - **Messages** — compose, preview, schedule and send email / SMS / Slack / push broadcasts, and follow each delivery
+- **Check-in widget** — a home-screen widget on iOS and Android with the selected event's checked-in count and when Attend last confirmed it; tapping it opens the scanner
 
 **For participants:**
 
 - **My tickets** — view event tickets with QR codes
 - **Apple Wallet** — add tickets as Wallet passes
 - **Live Activities** — event-day status on the Lock Screen and Dynamic Island
+- **My ticket widget** — a home-screen widget on iOS and Android showing your next event; tapping it opens your ticket
 - **Push notifications** — event updates from organizers
 - **Inbox** — every organizer message, searchable by event, opened straight from its push notification
 - **Incident reports** — the confidential report to Hack Club HQ, with photo and file attachments
@@ -32,7 +34,7 @@ Built with Expo / React Native, with native Swift modules for Live Activities an
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24 (run `nvm use` to select the pinned version)
 - Xcode (for iOS) or Android Studio (for Android)
 - Ruby with Bundler, for iOS — CocoaPods and its dependencies are pinned in the [Gemfile](Gemfile)
 - An [Attend](https://attend.hackclub.com) account
@@ -76,6 +78,8 @@ npm run lint       # eslint
 npm run typecheck  # tsc --noEmit
 ```
 
+Pull requests and pushes to `main` run lint, type checking, tests, and iOS and Android bundle exports. Native changes also compile Android debug and the iOS simulator app and widget. Run both native checks manually from Actions → Native smoke builds.
+
 ## Project structure
 
 ```
@@ -88,8 +92,10 @@ modules/
   activity-controller/  native Swift module for starting/updating Live Activities
   wallet/               native Swift module for adding Apple Wallet passes
   mrtd-reader/          native Swift module that reads passport and ID card chips for ID checks
+  attend-widgets/       native module that hands widget data to WidgetKit (iOS) and the Android home-screen widgets
+                        (a snapshot written while the app runs; the widgets never fetch)
 targets/
-  widget/      WidgetKit extension rendering the Live Activity
+  widget/      WidgetKit extension rendering the Live Activity and the iOS home-screen widgets
 ```
 
 The backend is a Rails app that serves the API this app talks to, handles OAuth, and issues Wallet passes.

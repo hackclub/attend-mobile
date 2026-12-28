@@ -222,6 +222,14 @@ class SyncService {
   }
 
   /**
+   * When Attend last answered with this event's roster: the server's own
+   * `synced_at` from the last fetch that succeeded. Null if none ever has.
+   */
+  async getParticipantsSyncedAt(eventId: string): Promise<string | null> {
+    return asyncStorage.get<string>(STORAGE_KEYS.PARTICIPANT_SYNC_CURSOR(eventId));
+  }
+
+  /**
    * Incrementally sync scans from the server.
    *
    * When a cursor is stored, pages through GET /scans?since=<cursor> until

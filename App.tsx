@@ -8,31 +8,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Linking from 'expo-linking';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as SplashScreen from 'expo-splash-screen';
 import { notificationService } from './src/services/notifications';
-import { AppProvider, useApp } from './src/context/AppContext';
+import { AppProvider, useAuthState } from './src/context/AppContext';
 import { useEventAccess } from './src/hooks/useEventAccess';
-import { LoginScreen } from './src/screens/LoginScreen';
-import { EventListScreen } from './src/screens/EventListScreen';
-import { ScannerScreen } from './src/screens/ScannerScreen';
-
-import { SearchScreen } from './src/screens/SearchScreen';
-import { ParticipantDetailScreen } from './src/screens/ParticipantDetailScreen';
-import { TravelCalendarScreen } from './src/screens/TravelCalendarScreen';
-import { KioskSetupScreen } from './src/screens/KioskSetupScreen';
-import { KioskScreen } from './src/screens/KioskScreen';
-import { MyTicketsScreen } from './src/screens/MyTicketsScreen';
-import { TicketDetailScreen } from './src/screens/TicketDetailScreen';
-import { IncidentListScreen } from './src/screens/IncidentListScreen';
-import { IncidentDetailScreen } from './src/screens/IncidentDetailScreen';
-import { IncidentFormScreen } from './src/screens/IncidentFormScreen';
-import { IncidentReportScreen } from './src/screens/IncidentReportScreen';
-import { MessageListScreen } from './src/screens/MessageListScreen';
-import { MessageDetailScreen } from './src/screens/MessageDetailScreen';
-import { MessageComposeScreen } from './src/screens/MessageComposeScreen';
-import { MessagePreviewScreen } from './src/screens/MessagePreviewScreen';
-import { InboxScreen } from './src/screens/InboxScreen';
-import { InboxMessageScreen } from './src/screens/InboxMessageScreen';
-import { IdCheckScreen } from './src/screens/IdCheckScreen';
+import { WidgetSync } from './src/hooks/useWidgetSync';
 import { ThemeProvider, useTheme, useThemedStyles, type ThemeColors } from './src/theme';
 import type { RootStackParamList, MainTabParamList } from './src/types';
 import * as Sentry from '@sentry/react-native';
@@ -70,6 +50,98 @@ Sentry.init({
 // phones still hold portrait. iOS keeps its Info.plist orientation masks.
 if (Platform.OS === 'android') {
   ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+}
+
+// The native splash stays up until the first real screen has mounted, so a
+// launch is one cut from splash to content instead of splash, spinner, content.
+// Asked for here, at module scope, so it is in place before the first render.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+try {
+  SplashScreen.setOptions({ duration: 250, fade: true });
+} catch {
+  // Cosmetic only: without it the splash cuts instead of fading.
+}
+
+let splashHidden = false;
+function hideSplash() {
+  if (splashHidden) return;
+  splashHidden = true;
+  try {
+    SplashScreen.hide();
+  } catch {
+    // Nothing to hide (already gone, or no native module in this runtime).
+  }
+}
+
+// The splash must never be what someone is stuck looking at. Restoring a
+// session only reads the device, so anything this slow is a fault or a wait
+// the spinner should explain instead (a locked keychain, a first sign-in
+// check on a bad connection).
+const SPLASH_SAFETY_TIMEOUT_MS = 4_000;
+setTimeout(hideSplash, SPLASH_SAFETY_TIMEOUT_MS);
+
+// Screens load on first use. A static import would evaluate every screen and
+// all it pulls in (camera, NFC, the ID-check crypto, message composer, ...)
+// before the first frame; `getComponent` with an inline require leaves each
+// module untouched until React Navigation first renders that screen. The
+// require is synchronous, so there is no loading state and nothing to suspend.
+/* eslint-disable @typescript-eslint/no-require-imports */
+const screens = {
+  Login: () =>
+    (require('./src/screens/LoginScreen') as typeof import('./src/screens/LoginScreen')).LoginScreen,
+  Events: () =>
+    (require('./src/screens/EventListScreen') as typeof import('./src/screens/EventListScreen')).EventListScreen,
+  Scanner: () =>
+    (require('./src/screens/ScannerScreen') as typeof import('./src/screens/ScannerScreen')).ScannerScreen,
+  Search: () =>
+    (require('./src/screens/SearchScreen') as typeof import('./src/screens/SearchScreen')).SearchScreen,
+  Travel: () =>
+    (require('./src/screens/TravelCalendarScreen') as typeof import('./src/screens/TravelCalendarScreen')).TravelCalendarScreen,
+  ParticipantMain: () =>
+    (require('./src/screens/MyTicketsScreen') as typeof import('./src/screens/MyTicketsScreen')).MyTicketsScreen,
+  TicketDetail: () =>
+    (require('./src/screens/TicketDetailScreen') as typeof import('./src/screens/TicketDetailScreen')).TicketDetailScreen,
+  ParticipantDetail: () =>
+    (require('./src/screens/ParticipantDetailScreen') as typeof import('./src/screens/ParticipantDetailScreen')).ParticipantDetailScreen,
+  IncidentList: () =>
+    (require('./src/screens/IncidentListScreen') as typeof import('./src/screens/IncidentListScreen')).IncidentListScreen,
+  IncidentDetail: () =>
+    (require('./src/screens/IncidentDetailScreen') as typeof import('./src/screens/IncidentDetailScreen')).IncidentDetailScreen,
+  IncidentForm: () =>
+    (require('./src/screens/IncidentFormScreen') as typeof import('./src/screens/IncidentFormScreen')).IncidentFormScreen,
+  IncidentReport: () =>
+    (require('./src/screens/IncidentReportScreen') as typeof import('./src/screens/IncidentReportScreen')).IncidentReportScreen,
+  MessageList: () =>
+    (require('./src/screens/MessageListScreen') as typeof import('./src/screens/MessageListScreen')).MessageListScreen,
+  MessageDetail: () =>
+    (require('./src/screens/MessageDetailScreen') as typeof import('./src/screens/MessageDetailScreen')).MessageDetailScreen,
+  MessageCompose: () =>
+    (require('./src/screens/MessageComposeScreen') as typeof import('./src/screens/MessageComposeScreen')).MessageComposeScreen,
+  MessagePreview: () =>
+    (require('./src/screens/MessagePreviewScreen') as typeof import('./src/screens/MessagePreviewScreen')).MessagePreviewScreen,
+  Inbox: () =>
+    (require('./src/screens/InboxScreen') as typeof import('./src/screens/InboxScreen')).InboxScreen,
+  InboxMessage: () =>
+    (require('./src/screens/InboxMessageScreen') as typeof import('./src/screens/InboxMessageScreen')).InboxMessageScreen,
+  IdCheck: () =>
+    (require('./src/screens/IdCheckScreen') as typeof import('./src/screens/IdCheckScreen')).IdCheckScreen,
+  KioskSetup: () =>
+    (require('./src/screens/KioskSetupScreen') as typeof import('./src/screens/KioskSetupScreen')).KioskSetupScreen,
+  Kiosk: () =>
+    (require('./src/screens/KioskScreen') as typeof import('./src/screens/KioskScreen')).KioskScreen,
+};
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+// The scanner is where an organizer goes next, and where a slow first open
+// costs most. Once the first screen is up and the JS thread is idle, load its
+// module so opening the tab doesn't pay for it.
+function useWarmScanner() {
+  useEffect(() => {
+    const handle = requestIdleCallback(() => {
+      screens.Scanner();
+    }, { timeout: 3_000 });
+    return () => cancelIdleCallback(handle);
+  }, []);
 }
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -122,6 +194,7 @@ function MainTabs() {
   const { canViewParticipantRecords, showTravel } = useEventAccess();
   const { colors } = useTheme();
   const androidTabBarProps = useAndroidTabBarProps();
+  useWarmScanner();
 
   return (
     <Tab.Navigator
@@ -130,7 +203,7 @@ function MainTabs() {
     >
       <Tab.Screen
         name="Events"
-        component={EventListScreen}
+        getComponent={screens.Events}
         options={{
           tabBarLabel: 'Events',
           tabBarIcon: tabIcon('calendar', require('./assets/tabs/calendar.svg')),
@@ -138,7 +211,7 @@ function MainTabs() {
       />
       <Tab.Screen
         name="Scanner"
-        component={ScannerScreen}
+        getComponent={screens.Scanner}
         options={{
           tabBarLabel: 'Scan',
           tabBarIcon: tabIcon('qrcode.viewfinder', require('./assets/tabs/scan.svg')),
@@ -147,7 +220,7 @@ function MainTabs() {
       {canViewParticipantRecords ? (
         <Tab.Screen
           name="Search"
-          component={SearchScreen}
+          getComponent={screens.Search}
           options={{
             tabBarLabel: 'Search',
             tabBarIcon: tabIcon('magnifyingglass', require('./assets/tabs/search.svg')),
@@ -157,7 +230,7 @@ function MainTabs() {
       {showTravel ? (
         <Tab.Screen
           name="Travel"
-          component={TravelCalendarScreen}
+          getComponent={screens.Travel}
           options={{
             tabBarLabel: 'Travel',
             tabBarIcon: tabIcon('airplane', require('./assets/tabs/travel.svg')),
@@ -189,12 +262,16 @@ function useStackHeaderOptions() {
 }
 
 function RootNavigator() {
-  const { state } = useApp();
-  const { colors, isDark } = useTheme();
+  // Only who is signed in. Reading the whole app state here would re-render
+  // the navigator, and every screen option with it, on each scan.
+  const auth = useAuthState();
+  const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const header = useStackHeaderOptions();
 
-  if (state.auth.isLoading) {
+  if (auth.isLoading) {
+    // Normally hidden behind the native splash. Seen only if restoring the
+    // session outlasts the splash's safety timeout.
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={colors.text.accent} />
@@ -202,7 +279,7 @@ function RootNavigator() {
     );
   }
 
-  const user = state.auth.user;
+  const user = auth.user;
   // Organizers (global admins or anyone with a staff role) get the scanner
   // experience. Everyone else lands on their tickets. A user who is both a
   // participant and an organizer defaults to the scanner app but can reach
@@ -213,53 +290,39 @@ function RootNavigator() {
 
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      {state.auth.isAuthenticated ? (
+      {auth.isAuthenticated ? (
         <>
           {isOrganizer && <Stack.Screen name="Main" component={MainTabs} />}
           {showParticipant && (
-            <Stack.Screen name="ParticipantMain" component={MyTicketsScreen} />
+            <Stack.Screen name="ParticipantMain" getComponent={screens.ParticipantMain} />
           )}
-          <Stack.Screen name="TicketDetail" component={TicketDetailScreen} />
-          <Stack.Screen
-            name="ParticipantDetail"
-            component={ParticipantDetailScreen}
-            options={{
-              headerShown: true,
-              headerTitle: 'Participant',
-              headerBackTitle: 'Back',
-              headerTintColor: colors.text.accent,
-              headerTransparent: Platform.OS === 'ios',
-              headerBlurEffect: isDark ? 'dark' : 'light',
-              headerStyle: {
-                backgroundColor: Platform.OS === 'ios' ? 'transparent' : colors.surface,
-              },
-            }}
-          />
-          <Stack.Screen name="IncidentList" component={IncidentListScreen} options={header('Incidents')} />
-          <Stack.Screen name="IncidentDetail" component={IncidentDetailScreen} options={header('Incident details')} />
-          <Stack.Screen name="IncidentForm" component={IncidentFormScreen} options={header('New incident')} />
-          <Stack.Screen name="IncidentReport" component={IncidentReportScreen} options={header('Report an incident')} />
-          <Stack.Screen name="MessageList" component={MessageListScreen} options={header('Messages')} />
-          <Stack.Screen name="MessageDetail" component={MessageDetailScreen} options={header('Message')} />
-          <Stack.Screen name="MessageCompose" component={MessageComposeScreen} options={header('Compose message')} />
-          <Stack.Screen name="MessagePreview" component={MessagePreviewScreen} options={header('Preview & send')} />
-          <Stack.Screen name="Inbox" component={InboxScreen} options={header('Messages')} />
-          <Stack.Screen name="InboxMessage" component={InboxMessageScreen} options={header('Message')} />
+          <Stack.Screen name="TicketDetail" getComponent={screens.TicketDetail} />
+          <Stack.Screen name="ParticipantDetail" getComponent={screens.ParticipantDetail} options={header('Participant')} />
+          <Stack.Screen name="IncidentList" getComponent={screens.IncidentList} options={header('Incidents')} />
+          <Stack.Screen name="IncidentDetail" getComponent={screens.IncidentDetail} options={header('Incident details')} />
+          <Stack.Screen name="IncidentForm" getComponent={screens.IncidentForm} options={header('New incident')} />
+          <Stack.Screen name="IncidentReport" getComponent={screens.IncidentReport} options={header('Report an incident')} />
+          <Stack.Screen name="MessageList" getComponent={screens.MessageList} options={header('Messages')} />
+          <Stack.Screen name="MessageDetail" getComponent={screens.MessageDetail} options={header('Message')} />
+          <Stack.Screen name="MessageCompose" getComponent={screens.MessageCompose} options={header('Compose message')} />
+          <Stack.Screen name="MessagePreview" getComponent={screens.MessagePreview} options={header('Preview & send')} />
+          <Stack.Screen name="Inbox" getComponent={screens.Inbox} options={header('Messages')} />
+          <Stack.Screen name="InboxMessage" getComponent={screens.InboxMessage} options={header('Message')} />
           {user?.global_admin ? (
             <Stack.Screen
               name="IdCheck"
-              component={IdCheckScreen}
+              getComponent={screens.IdCheck}
               options={{ presentation: 'modal', gestureEnabled: false }}
             />
           ) : null}
           <Stack.Screen
             name="KioskSetup"
-            component={KioskSetupScreen}
+            getComponent={screens.KioskSetup}
             options={{ presentation: 'modal' }}
           />
           <Stack.Screen
             name="Kiosk"
-            component={KioskScreen}
+            getComponent={screens.Kiosk}
             options={{
               presentation: 'fullScreenModal',
               gestureEnabled: false,
@@ -268,7 +331,7 @@ function RootNavigator() {
           />
         </>
       ) : (
-        <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="Login" getComponent={screens.Login} />
       )}
     </Stack.Navigator>
   );
@@ -342,6 +405,8 @@ export default Sentry.wrap(function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AppProvider>
+          {/* Renders nothing: keeps the home-screen widgets in step with the app. */}
+          <WidgetSync />
           <ThemedNavigationContainer navigationRef={navigationRef}>
             <RootNavigator />
           </ThemedNavigationContainer>
@@ -350,6 +415,13 @@ export default Sentry.wrap(function App() {
     </SafeAreaProvider>
   );
 });
+
+// Called once, when the first navigator has mounted: by then the session has
+// been restored and the first real screen is in the tree. One more frame lets
+// that screen reach the display before the splash lifts.
+function onNavigationReady() {
+  requestAnimationFrame(hideSplash);
+}
 
 function ThemedNavigationContainer({
   navigationRef,
@@ -361,7 +433,7 @@ function ThemedNavigationContainer({
   const theme = useNavigationTheme();
 
   return (
-    <NavigationContainer ref={navigationRef} theme={theme} linking={linking}>
+    <NavigationContainer ref={navigationRef} theme={theme} linking={linking} onReady={onNavigationReady}>
       {/* "auto" tracks the system appearance, so the clock and icons stay
           readable against whichever background the scheme paints. */}
       <StatusBar style="auto" />

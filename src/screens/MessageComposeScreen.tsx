@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } fro
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import { hasUnsupportedFormatting, htmlToMarkup, markupToHtml } from '../services/richText';
 import { MarkupEditor, RichText } from '../components/RichText';
@@ -38,8 +38,7 @@ export function MessageComposeScreen() {
   const navigation = useNavigation<Nav>();
   const { params } = useRoute<Route>();
   const [messageId, setMessageId] = useState(params?.messageId);
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
 
   const [options, setOptions] = useState<MessageFormOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

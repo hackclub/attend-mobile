@@ -114,6 +114,17 @@ describe('role-gated flags', () => {
 });
 
 describe('ParticipantIndex', () => {
+  it('uses the last matching registration and ignores empty badges', () => {
+    const first = participant({ nfc_badge_token: 'badge' });
+    const last = participant({ participant_event_id: 'registration-2', nfc_badge_token: 'badge' });
+    const index = new ParticipantIndex([first, last]);
+    expect(index.find('person-1')).toBe(last);
+    expect(index.find('registration-1')).toBe(first);
+    expect(index.findByNfcToken('badge')).toBe(last);
+    expect(index.findByNfcToken('missing')).toBeUndefined();
+    expect(new ParticipantIndex([participant({ nfc_badge_token: '' })]).findByNfcToken('')).toBeUndefined();
+  });
+
   it('resolves participant, registration, and nfc identifiers', () => {
     const cached = participant({ nfc_badge_token: 'badge-1' });
     const index = new ParticipantIndex([cached]);

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } fro
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import {
   Button,
@@ -41,8 +41,7 @@ export function IncidentFormScreen() {
   const { params } = useRoute<Route>();
   const incidentId = params?.incidentId;
   const editing = !!incidentId;
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
 
   const [options, setOptions] = useState<IncidentFormOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

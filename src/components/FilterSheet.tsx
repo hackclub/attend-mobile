@@ -9,7 +9,7 @@ import {
   TextInput,
   FlatList,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme, useThemedStyles, type Theme, type ThemeColors } from '../theme';
 import {
   FILTER_FIELDS,

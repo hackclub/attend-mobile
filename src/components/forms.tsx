@@ -14,7 +14,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { SearchField, makeCardSurface } from './ui';
 import { useTheme, useThemedStyles, type Theme, type ThemeColors } from '../theme';

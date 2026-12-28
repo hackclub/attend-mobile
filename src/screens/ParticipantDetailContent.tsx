@@ -14,13 +14,13 @@ import {
   ActionSheetIOS,
   Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AlertBadge } from '../components/AlertBadge';
 import { StatusBadge } from '../components/StatusBadge';
 import { EmergencyContactCard } from '../components/EmergencyContactCard';
-import { useApp } from '../context/AppContext';
+import { useAppActions, useAuthState, useCurrentEvent } from '../context/AppContext';
 import { useEventAccess } from '../hooks/useEventAccess';
 import { useNFC } from '../hooks/useNFC';
 import { api } from '../services/api';
@@ -38,14 +38,16 @@ interface ParticipantDetailContentProps {
 export function ParticipantDetailContent({ participant, topInset = 100, bottomInset = 32 }: ParticipantDetailContentProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { state, updateParticipant } = useApp();
+  const { updateParticipant } = useAppActions();
+  const { user } = useAuthState();
+  const currentEvent = useCurrentEvent();
   const { canViewParticipantRecords, canViewParticipantPii, roleLabel } = useEventAccess();
   const { isSupported: nfcSupported, writeTag } = useNFC();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   // On-device passport/ID card check: global admins only (the server refuses
   // anyone else too), and only on an iPhone with an NFC reader to read the
   // document's chip — iPads and simulators have none.
-  const canVerifyId = !!state.auth.user?.global_admin && Platform.OS === 'ios' && nfcSupported;
+  const canVerifyId = !!user?.global_admin && Platform.OS === 'ios' && nfcSupported;
   const [isUndoing, setIsUndoing] = useState(false);
   const [isWritingBadge, setIsWritingBadge] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -63,11 +65,11 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
   }, [participant.participant_event_id]);
 
   const loadNotes = useCallback(async () => {
-    if (!state.currentEvent) return;
+    if (!currentEvent) return;
     setIsLoadingNotes(true);
     try {
       const fetchedNotes = await api.getParticipantNotes(
-        state.currentEvent.id,
+        currentEvent.id,
         currentParticipant.participant_event_id
       );
       setNotes(fetchedNotes);
@@ -81,24 +83,24 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
     } finally {
       setIsLoadingNotes(false);
     }
-  }, [state.currentEvent, currentParticipant.participant_event_id]);
+  }, [currentEvent, currentParticipant.participant_event_id]);
 
   useEffect(() => {
     loadNotes();
   }, [loadNotes]);
 
   useEffect(() => {
-    if (!state.currentEvent) return;
+    if (!currentEvent) return;
     // Reached from a scan on a role the participants API refuses: the scan
     // response is the only record there is, so don't ask again for a 403.
     if (!canViewParticipantRecords) return;
     let cancelled = false;
     (async () => {
       try {
-        const fresh = await api.getParticipant(state.currentEvent!.id, currentParticipant.participant_event_id);
+        const fresh = await api.getParticipant(currentEvent!.id, currentParticipant.participant_event_id);
         if (!cancelled) {
           setCurrentParticipant(fresh);
-          updateParticipant(fresh);
+          updateParticipant(fresh, currentEvent!.id);
         }
       } catch {
         // keep cached data
@@ -106,15 +108,15 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canViewParticipantRecords, state.currentEvent?.id, currentParticipant.participant_event_id]);
+  }, [canViewParticipantRecords, currentEvent?.id, currentParticipant.participant_event_id]);
 
   const handleSubmitNote = async () => {
-    if (!newNoteText.trim() || !state.currentEvent || isSubmittingNote) return;
+    if (!newNoteText.trim() || !currentEvent || isSubmittingNote) return;
 
     setIsSubmittingNote(true);
     try {
       const newNote = await api.createParticipantNote(
-        state.currentEvent.id,
+        currentEvent.id,
         currentParticipant.participant_event_id,
         newNoteText.trim()
       );
@@ -128,7 +130,7 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
   };
 
   const handleRefresh = useCallback(async () => {
-    if (!state.currentEvent) return;
+    if (!currentEvent) return;
     // Pull-to-refresh must not turn into a 403 loop for a role without
     // participant records; notes still refresh on their own.
     if (!canViewParticipantRecords) {
@@ -143,17 +145,17 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
     setIsRefreshing(true);
     try {
       const [updated] = await Promise.all([
-        api.getParticipant(state.currentEvent.id, currentParticipant.participant_event_id),
+        api.getParticipant(currentEvent.id, currentParticipant.participant_event_id),
         loadNotes(),
       ]);
       setCurrentParticipant(updated);
-      updateParticipant(updated);
+      updateParticipant(updated, currentEvent.id);
     } catch {
       // Keep current data on error
     } finally {
       setIsRefreshing(false);
     }
-  }, [canViewParticipantRecords, state.currentEvent, currentParticipant.participant_event_id, updateParticipant, loadNotes]);
+  }, [canViewParticipantRecords, currentEvent, currentParticipant.participant_event_id, updateParticipant, loadNotes]);
 
   const openContactURL = (url: string, appName: string) => {
     Linking.openURL(url).catch(() => {
@@ -208,10 +210,10 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
   };
 
   const performUndo = async (scanContextId?: string, contextName?: string) => {
-    if (!state.currentEvent) return;
+    if (!currentEvent) return;
     setIsUndoing(true);
     try {
-      await api.undoCheckIn(state.currentEvent.id, currentParticipant.participant_event_id, scanContextId);
+      await api.undoCheckIn(currentEvent.id, currentParticipant.participant_event_id, scanContextId);
 
       const updatedScans = scanContextId
         ? currentParticipant.scans_by_context?.filter(s => s.scan_context_id !== scanContextId)
@@ -225,7 +227,7 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
         scans_by_context: updatedScans,
       };
       setCurrentParticipant(updated);
-      updateParticipant(updated);
+      updateParticipant(updated, currentEvent.id);
 
       const message = contextName
         ? `Scan at "${contextName}" has been undone`
@@ -295,13 +297,13 @@ export function ParticipantDetailContent({ participant, topInset = 100, bottomIn
   };
 
   const handleVerifyId = () => {
-    if (!state.currentEvent) return;
-    navigation.navigate('IdCheck', { participant: currentParticipant, eventId: state.currentEvent.id });
+    if (!currentEvent) return;
+    navigation.navigate('IdCheck', { participant: currentParticipant, eventId: currentEvent.id });
   };
 
   const handleOpenInBrowser = () => {
-    if (!state.currentEvent) return;
-    const url = `https://attend.hackclub.com/admin/events/${state.currentEvent.slug}/participants/${currentParticipant.participant_event_id}`;
+    if (!currentEvent) return;
+    const url = `https://attend.hackclub.com/admin/events/${currentEvent.slug}/participants/${currentParticipant.participant_event_id}`;
     Linking.openURL(url).catch(() => {
       Alert.alert('Error', 'Unable to open browser');
     });

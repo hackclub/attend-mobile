@@ -14,6 +14,7 @@ web-build/
 .env
 .env.local
 .env.*.local
+.env*.ota-bak
 
 # IDE
 .idea/
@@ -33,7 +34,8 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 
-# Testing
+# Lint and test output
+.eslintcache
 coverage/
 
 # Local design exploration

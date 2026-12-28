@@ -2,7 +2,7 @@ import React, { useCallback, useLayoutEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import { RichText } from '../components/RichText';
 import {
@@ -37,8 +37,7 @@ export function MessageDetailScreen() {
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<Nav>();
   const { messageId } = useRoute<Route>().params;
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
   const [message, setMessage] = useState<BroadcastMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);

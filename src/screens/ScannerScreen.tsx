@@ -15,10 +15,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTabBarInset } from '../hooks/useTabBarInset';
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useCameraPermissions } from 'expo-camera';
+import { useScannerCamera } from '../components/ScannerCamera';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScannerResultCard } from '../components/ScannerResultCard';
 import { useApp } from '../context/AppContext';
 import { useEventAccess } from '../hooks/useEventAccess';
@@ -89,7 +90,6 @@ export function ScannerScreen() {
   const [manualEntryMode, setManualEntryMode] = useState<ManualEntryMode>('none');
   const [searchQuery, setSearchQuery] = useState('');
   const [contextDropdownOpen, setContextDropdownOpen] = useState(false);
-  const [isFocused, setIsFocused] = useState(true);
   const lastFeedbackAttemptRef = useRef<string | null>(null);
   const scanAreaRef = useRef<React.ComponentRef<typeof View>>(null);
   // Window-space rect of the scan frame, so the scrim cutout can track it.
@@ -104,8 +104,7 @@ export function ScannerScreen() {
   const canScan = contextsReady && !needsContext;
   // Until staff choose a context the camera sends nothing: the scan frame is
   // covered with the reason instead of failing a scan they lined up.
-  const cameraScanningEnabled = isFocused
-    && manualEntryMode === 'none'
+  const cameraScanningEnabled = manualEntryMode === 'none'
     && !contextDropdownOpen
     && canScan;
   const scannerStatus = isProcessing
@@ -117,13 +116,6 @@ export function ScannerScreen() {
         : !isFeedbackReady
           ? 'Preparing feedback'
           : 'Ready to scan';
-
-  useFocusEffect(
-    useCallback(() => {
-      setIsFocused(true);
-      return () => setIsFocused(false);
-    }, [])
-  );
 
   const measureScanArea = useCallback(() => {
     scanAreaRef.current?.measureInWindow((x, y, w, h) => {
@@ -144,11 +136,15 @@ export function ScannerScreen() {
     play(lastScan.outcome);
   }, [lastScan, play]);
 
-  const handleBarcodeScanned = useCallback(async (result: BarcodeScanningResult) => {
-    recordScannerActivity();
-    if (isProcessing) return;
-    await handleScan(result.data, 'qr');
-  }, [handleScan, isProcessing, recordScannerActivity]);
+  const { preview, lightButton } = useScannerCamera(
+    hasEvent && !!permission?.granted,
+    'back',
+    cameraScanningEnabled ? data => {
+      recordScannerActivity();
+      void handleScan(data, 'qr');
+    } : null,
+    { lightLabel: isRegular }
+  );
 
   // Typed/pasted attendee IDs go through the search sheet's input.
   const handleDirectIdScan = useCallback(async (identifier: string) => {
@@ -234,14 +230,7 @@ export function ScannerScreen() {
 
   return (
     <View style={styles.container} onTouchStart={recordScannerActivity}>
-      {isFocused ? (
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={cameraScanningEnabled ? handleBarcodeScanned : undefined}
-        />
-      ) : null}
+      {preview}
 
       <View style={styles.cameraScrim} pointerEvents="none">
         {scanFrameRect ? (
@@ -267,6 +256,7 @@ export function ScannerScreen() {
           </View>
 
           <View style={styles.headerActions}>
+            {lightButton}
             <Pressable
               style={({ pressed }) => [
                 styles.powerButton,
@@ -782,7 +772,7 @@ const styles = StyleSheet.create({
   liveRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green },
   liveDotPaused: { backgroundColor: colors.orange },
-  headerSubtitle: { color: colors.gray[200], fontSize: 13, fontWeight: '600' },
+  headerSubtitle: { flexShrink: 1, color: colors.gray[200], fontSize: 13, fontWeight: '600' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   powerButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 13, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.28)', backgroundColor: 'rgba(15,23,42,0.76)' },
   powerButtonActive: { borderColor: colors.yellow, backgroundColor: colors.yellow },

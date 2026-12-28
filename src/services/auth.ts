@@ -1,4 +1,4 @@
-import * as AuthSession from 'expo-auth-session';
+import type * as AuthSessionModule from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { secureStorage, KeychainLockedError } from './storage';
 import { api } from './api';
@@ -13,10 +13,21 @@ const OAUTH_CONFIG = {
   scopes: ['email'],
 };
 
-const redirectUri = AuthSession.makeRedirectUri({
-  scheme: 'attend',
-  path: 'oauth/callback',
-});
+// Only signing in needs the OAuth client, so it loads when someone does
+// rather than on every launch of an already signed-in app.
+function authSession(): typeof AuthSessionModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-auth-session') as typeof AuthSessionModule;
+}
+
+let cachedRedirectUri: string | undefined;
+function getRedirectUri(): string {
+  cachedRedirectUri ??= authSession().makeRedirectUri({
+    scheme: 'attend',
+    path: 'oauth/callback',
+  });
+  return cachedRedirectUri;
+}
 
 export interface AuthResult {
   success: boolean;
@@ -24,18 +35,27 @@ export interface AuthResult {
   error?: string;
   // Keychain unreadable (background launch while locked); retry once active.
   locked?: boolean;
+  /**
+   * Set when a session was restored from the device before Attend answered
+   * about it. Never rejects. `unreachable` is the offline case: the saved
+   * session stands, as it always has without a connection.
+   */
+  sessionCheck?: Promise<SessionCheck>;
 }
+
+export type SessionCheck = 'confirmed' | 'refused' | 'unreachable';
 
 export const authService = {
   getRedirectUri(): string {
-    return redirectUri;
+    return getRedirectUri();
   },
 
-  createAuthRequest(): AuthSession.AuthRequest {
+  createAuthRequest(): AuthSessionModule.AuthRequest {
+    const AuthSession = authSession();
     return new AuthSession.AuthRequest({
       clientId: OAUTH_CONFIG.clientId,
       scopes: OAUTH_CONFIG.scopes,
-      redirectUri,
+      redirectUri: getRedirectUri(),
       responseType: AuthSession.ResponseType.Code,
       usePKCE: true,
     });
@@ -44,6 +64,7 @@ export const authService = {
   async authenticate(): Promise<AuthResult> {
     try {
       const request = this.createAuthRequest();
+      const redirectUri = getRedirectUri();
       
       console.log('=== OAuth Debug ===');
       console.log('Client ID:', OAUTH_CONFIG.clientId);
@@ -121,16 +142,42 @@ export const authService = {
     }
   },
 
+  /**
+   * Restores the saved session without waiting for the network when it can.
+   *
+   * With both a token and the signed-in person's details on the device, it
+   * answers straight away and asks Attend about the token in the background.
+   * A refusal there (401) is reported by the API client like any other, which
+   * signs the person out exactly as a session ending mid-use does. Only a
+   * token with no saved details still waits, since there is nobody to show.
+   *
+   * The answer comes back as `sessionCheck`, so whatever must not be shown to
+   * someone whose session has ended (participant records) can wait for it.
+   */
   async restoreSession(): Promise<AuthResult> {
     try {
-      const token = await secureStorage.getToken();
+      const [token, user] = await Promise.all([
+        secureStorage.getToken(),
+        secureStorage.getUser<User>(),
+      ]);
       if (!token) {
         return { success: false };
       }
 
-      const user = await secureStorage.getUser<User>();
       void secureStorage.upgradeKeychainAccessibility();
-      
+
+      if (user) {
+        // A network failure leaves the cached session in place, as before.
+        const sessionCheck = api.validateToken().then(
+          (valid): SessionCheck => (valid ? 'confirmed' : 'refused'),
+          (): SessionCheck => {
+            console.log('Network error during token validation, using cached session');
+            return 'unreachable';
+          }
+        );
+        return { success: true, user, sessionCheck };
+      }
+
       // Try to validate token, but don't logout on network errors
       try {
         const isValid = await api.validateToken();
@@ -139,24 +186,15 @@ export const authService = {
           await this.logout();
           return { success: false, error: 'Session expired' };
         }
-        
-        // If we have a valid token but no cached user, fetch fresh user
-        if (!user) {
-          const freshUser = await api.getCurrentUser();
-          await secureStorage.setUser(freshUser);
-          return { success: true, user: freshUser };
-        }
-      } catch (error) {
-        // Network error - if we have cached user, continue offline
-        if (user) {
-          console.log('Network error during token validation, using cached session');
-          return { success: true, user };
-        }
+
+        // A valid token but no cached user: fetch a fresh one
+        const freshUser = await api.getCurrentUser();
+        await secureStorage.setUser(freshUser);
+        return { success: true, user: freshUser };
+      } catch {
         // No cached user and can't validate - fail but don't clear token
         return { success: false, error: 'Unable to verify session' };
       }
-
-      return { success: true, user };
     } catch (error) {
       if (error instanceof KeychainLockedError) {
         return { success: false, locked: true };

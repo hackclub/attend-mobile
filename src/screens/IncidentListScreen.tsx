@@ -2,8 +2,8 @@ import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import { SearchField, makeCardSurface } from '../components/ui';
 import {
@@ -27,8 +27,7 @@ export function IncidentListScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<Nav>();
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
   const [incidents, setIncidents] = useState<IncidentSummary[] | null>(null);
   const [levels, setLevels] = useState<IncidentLevel[]>([]);
   const [error, setError] = useState<string | null>(null);

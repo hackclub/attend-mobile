@@ -13,9 +13,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Sentry from '@sentry/react-native';
-import { useApp } from '../context/AppContext';
+import { useAuthState } from '../context/AppContext';
 import { api } from '../services/api';
 import { nfcService } from '../services/nfc';
 import { isExpired, matchDateOfBirth, matchName } from '../services/idCheck/match';
@@ -66,8 +66,7 @@ export function IdCheckScreen({ route, navigation }: Props) {
   const { participant, eventId } = route.params;
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { state } = useApp();
-  const isGlobalAdmin = !!state.auth.user?.global_admin;
+  const isGlobalAdmin = !!useAuthState().user?.global_admin;
 
   const [step, setStep] = useState<Step>({ kind: 'access' });
   const [manual, setManual] = useState<MrzAccessFields>(EMPTY_MANUAL);

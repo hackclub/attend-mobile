@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CommonActions, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useApp } from '../context/AppContext';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import { RichText } from '../components/RichText';
 import { Badge, Button, ErrorView, LoadingView, Notice, Section, StatusPill, formatDateTime } from '../components/forms';
@@ -17,8 +17,7 @@ export function MessagePreviewScreen() {
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<Nav>();
   const { messageId } = useRoute<Route>().params;
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
   const [preview, setPreview] = useState<MessagePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);

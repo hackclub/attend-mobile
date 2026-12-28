@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Three cells wide and two tall by default. minWidth and minHeight say so to
+  launchers before Android 12; targetCellWidth and targetCellHeight say it to
+  Android 12 and later. previewLayout and description are also Android 12 and
+  later: older launchers ignore them and show the app icon in the picker.
+
+  updatePeriodMillis is 0: the widget is redrawn when the app stores new
+  numbers, and (by the system) after a restart or an app update. Nothing on it
+  changes with the clock, so the phone is never woken to redraw it.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/attend_widget_check_in_description"
+    android:initialLayout="@layout/attend_widget_check_in"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="180dp"
+    android:previewLayout="@layout/attend_widget_check_in_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

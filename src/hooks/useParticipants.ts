@@ -1,21 +1,30 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useApp } from '../context/AppContext';
+import { useAppActions, useCurrentEvent, useParticipantList } from '../context/AppContext';
 import { api } from '../services/api';
 import { canViewParticipantRecords } from '../services/eventAccess';
 import { activeParticipants as filterActive } from '../services/participantStatus';
 import type { Participant } from '../types';
 
+// How long typing has to pause before the server is asked.
+export const SEARCH_DEBOUNCE_MS = 250;
+
 export function useParticipants() {
-  const { state, refreshParticipants, updateParticipant } = useApp();
+  const { refreshParticipants, updateParticipant } = useAppActions();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Participant[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const searchGenerationRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const participants = state.participants;
-  const currentEvent = state.currentEvent;
+  const cancelQueuedSearch = useCallback(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
+  }, []);
+
+  const participants = useParticipantList();
+  const currentEvent = useCurrentEvent();
 
   // The synced roster still includes withdrawn and rejected registrations;
   // everything that counts or lists attendees works from the active subset.
@@ -30,13 +39,21 @@ export function useParticipants() {
   }, [activeParticipants]);
 
   useEffect(() => {
+    // A search typed for the last event must not be sent, or answered, in
+    // this one.
+    cancelQueuedSearch();
     searchGenerationRef.current += 1;
     searchAbortRef.current?.abort();
     searchAbortRef.current = null;
     setSearchQuery('');
     setSearchResults(null);
     setIsSearching(false);
-  }, [currentEvent?.id]);
+  }, [currentEvent?.id, cancelQueuedSearch]);
+
+  useEffect(() => () => {
+    cancelQueuedSearch();
+    searchAbortRef.current?.abort();
+  }, [cancelQueuedSearch]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -104,14 +121,41 @@ export function useParticipants() {
     }
   }, [currentEvent, participants]);
 
+  // The search that runs when typing pauses. Read through a ref so the wait
+  // ends in whichever event, and against whichever roster, is current then.
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  /**
+   * Searches once typing has paused, rather than on every keystroke. Whatever
+   * was in flight answers an older question, so it is dropped straight away
+   * and cannot replace the list while the next request waits. Under two
+   * characters nothing is asked and what is listed stays.
+   */
+  const searchSoon = useCallback((query: string) => {
+    cancelQueuedSearch();
+    searchGenerationRef.current += 1;
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    setIsSearching(false);
+    if (query.trim().length < 2) return;
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      void searchRef.current(query);
+    }, SEARCH_DEBOUNCE_MS);
+  }, [cancelQueuedSearch]);
+
   const clearSearch = useCallback(() => {
+    cancelQueuedSearch();
     searchGenerationRef.current += 1;
     searchAbortRef.current?.abort();
     searchAbortRef.current = null;
     setSearchQuery('');
     setSearchResults(null);
     setIsSearching(false);
-  }, []);
+  }, [cancelQueuedSearch]);
 
   const getParticipantById = useCallback((id: string): Participant | undefined => {
     return participants.find(p => p.participant_event_id === id || p.participant_id === id);
@@ -135,6 +179,7 @@ export function useParticipants() {
     isRefreshing,
     refresh: handleRefresh,
     search,
+    searchSoon,
     clearSearch,
     searchQuery,
     searchResults,

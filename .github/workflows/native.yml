@@ -1,0 +1,108 @@
+name: Native smoke builds
+
+on:
+  pull_request:
+    paths: &native-paths
+      - 'modules/**'
+      - 'targets/**'
+      - 'plugins/**'
+      - assets/adaptive-icon.png
+      - assets/icon.png
+      - assets/splash.png
+      - app.json
+      - package.json
+      - package-lock.json
+      - 'Gemfile*'
+      - .nvmrc
+      - .github/workflows/native.yml
+  push:
+    branches: [main]
+    paths: *native-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_PUBLIC_API_URL: https://attend.hackclub.com
+  EXPO_PUBLIC_OAUTH_CLIENT_ID: aaa422633e9a7df85892eb2ba84f02d9
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+
+jobs:
+  android:
+    name: Android debug compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --prefer-offline --no-audit
+      - run: npx --no-install expo prebuild --clean --no-install --platform android
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - name: Compile Android debug without signing
+        working-directory: android
+        run: >-
+          ./gradlew --build-cache --stacktrace
+          :app:compileDebugSources :app:externalNativeBuildDebug
+          -PreactNativeArchitectures=x86_64
+
+  ios:
+    name: iOS simulator compile
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      LANG: en_US.UTF-8
+      CCACHE_MAXSIZE: 500M
+      USE_CCACHE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Set up ccache and identify Xcode
+        id: xcode
+        run: |
+          command -v ccache >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
+          echo "CCACHE_DIR=$HOME/.cache/attend-ccache" >> "$GITHUB_ENV"
+          xcodebuild -version
+          echo "version=$(xcodebuild -version | tail -n 1 | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.arch }}-${{ hashFiles('Gemfile.lock', 'package-lock.json', 'modules/**/*.podspec') }}
+          restore-keys: pods-${{ runner.arch }}-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/attend-ccache
+          key: ccache-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-
+      - run: npm ci --prefer-offline --no-audit
+      - run: npx --no-install expo prebuild --clean --no-install --platform ios
+      - run: bundle exec pod install
+        working-directory: ios
+      - name: Compile app and widget for the iOS simulator
+        run: >-
+          xcodebuild -workspace ios/Attend.xcworkspace -scheme Attend
+          -configuration Debug -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO -quiet build
+      - run: ccache --show-stats

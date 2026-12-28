@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AttendWidgetsModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.attendwidgets.AttendWidgetsModule"]
+  }
+}

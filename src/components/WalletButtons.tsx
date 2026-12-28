@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
-// SvgCss (not SvgXml) so the Illustrator-exported badge SVGs' <style>/class
-// based fills are applied — SvgXml ignores CSS stylesheets and renders them black.
-import { SvgCss } from 'react-native-svg/css';
+import { SvgXml } from 'react-native-svg';
 import { appleWalletBadgeXml, googleWalletBadgeXml } from '../assets/walletBadges';
+import { inlineSvgClassStyles } from '../services/svgClassStyles';
 import { addPassFromUrl, canAddPasses } from '../../modules/wallet/src';
 import { api } from '../services/api';
 import { colors } from '../theme/colors';
@@ -13,6 +12,12 @@ import type { Ticket } from '../types';
 // height and let the width scale to keep Apple/Google's proportions intact.
 const BADGE_HEIGHT = 48;
 const BADGE_WIDTH = BADGE_HEIGHT * (110.739 / 35.016);
+
+// SvgXml ignores CSS stylesheets, and the Illustrator-exported badges carry
+// their fills as <style>/class rules, so those are copied onto the shapes
+// first. Same drawing as SvgCss, without its CSS engine in the bundle.
+const appleBadgeXml = inlineSvgClassStyles(appleWalletBadgeXml);
+const googleBadgeXml = inlineSvgClassStyles(googleWalletBadgeXml);
 
 interface Props {
   ticket: Ticket;
@@ -82,7 +87,7 @@ export function WalletButtons({ ticket }: Props) {
             accessibilityLabel="Add to Apple Wallet"
             style={styles.googleWrap}
           >
-            <SvgCss xml={appleWalletBadgeXml} height={BADGE_HEIGHT} width={BADGE_WIDTH} />
+            <SvgXml xml={appleBadgeXml} height={BADGE_HEIGHT} width={BADGE_WIDTH} />
             {loadingApple ? (
               <View style={styles.loadingOverlay}>
                 <ActivityIndicator color={colors.white} />
@@ -97,7 +102,7 @@ export function WalletButtons({ ticket }: Props) {
           accessibilityLabel="Add to Google Wallet"
           style={styles.googleWrap}
         >
-          <SvgCss xml={googleWalletBadgeXml} height={BADGE_HEIGHT} width={BADGE_WIDTH} />
+          <SvgXml xml={googleBadgeXml} height={BADGE_HEIGHT} width={BADGE_WIDTH} />
           {loadingGoogle ? (
             <View style={styles.loadingOverlay}>
               <ActivityIndicator color={colors.white} />

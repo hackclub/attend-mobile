@@ -12,8 +12,8 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCurrentEvent } from '../context/AppContext';
 import { api } from '../services/api';
 import {
   Badge,
@@ -42,8 +42,7 @@ export function IncidentDetailScreen() {
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<Nav>();
   const { incidentId } = useRoute<Route>().params;
-  const { state } = useApp();
-  const event = state.currentEvent;
+  const event = useCurrentEvent();
 
   const [incident, setIncident] = useState<Incident | null>(null);
   const [options, setOptions] = useState<IncidentFormOptions | null>(null);
