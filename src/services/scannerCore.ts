@@ -233,7 +233,7 @@ const SAVED: Record<'valid' | 'cancelled' | 'unverified', { outcome: ScannerOutc
   },
   cancelled: {
     outcome: 'saved_cancelled',
-    message: 'This registration was withdrawn or rejected. Check with the event team before letting them in. Saved and will be sent automatically.',
+    message: 'This registration was withdrawn or rejected. Check with the event team before letting them in. Saved on this device, but it only counts if they have been reinstated.',
   },
 };
 
