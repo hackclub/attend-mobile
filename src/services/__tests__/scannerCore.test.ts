@@ -164,6 +164,21 @@ describe('authoritative result mapping', () => {
   });
 });
 
+describe('a scan Attend refuses', () => {
+  it("shows why a withdrawn registration was turned away, with nothing to retry", () => {
+    const message = 'This registration was withdrawn. Check with the event team before letting them in.';
+    const refused = failedResult(Object.assign(new Error(message), { status: 422 }), {
+      attemptId: 'attempt-4',
+      rawData: 'raw-code',
+      source: 'qr',
+      participant: participant({ status: 'withdrawn' }),
+      scanContext: context,
+    });
+
+    expect(refused).toMatchObject({ outcome: 'not_scanned', message, retryable: false });
+  });
+});
+
 describe('scannableContexts', () => {
   function scanContext(overrides: Partial<ScanContext> & { id: string }): ScanContext {
     return {
@@ -241,6 +256,7 @@ describe('offline results', () => {
     expect(savedResult('unverified', input).message).toMatch(/check their ticket another way/i);
     expect(savedResult('cancelled', input).outcome).toBe('saved_cancelled');
     expect(savedResult('cancelled', input).message).toMatch(/withdrawn or rejected/);
+    expect(savedResult('cancelled', input).message).toMatch(/only counts if they have been reinstated/);
   });
 
   it('says when the device has already seen this person here, unless the ticket is cancelled', () => {
