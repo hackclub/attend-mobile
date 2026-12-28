@@ -1,0 +1,309 @@
+import { parseReaderScanId } from './readerScans';
+import type { Participant, RemoteScan, ScanContext, ScanSource } from '../types';
+
+// The reader monitor's view of GET /events/:id/scans: which scans a reader
+// made, in what order, and what can be said about each one. Everything here
+// is a scan Attend has already recorded, so nothing is ever a guess; where the
+// app hasn't been told something yet, these functions answer null.
+
+/** How many reader scans the monitor keeps. Older ones fall off the end. */
+export const READER_FEED_LIMIT = 200;
+/** How often the monitor asks for new scans while everything works. */
+export const POLL_INTERVAL_MS = 2_000;
+export const MAX_POLL_DELAY_MS = 30_000;
+/** With no answer from Attend for this long, the feed is no longer live. */
+export const FEED_STALE_AFTER_MS = 10_000;
+/** A scan that took longer than this to reach Attend was held on the reader. */
+export const LATE_SCAN_AFTER_SECONDS = 60;
+
+export interface ReaderScan {
+  id: string;
+  /** The reader's slug, from the scan's client_scan_id. */
+  reader: string;
+  participantId?: string;
+  participantEventId?: string;
+  /** When the badge or ticket was read. */
+  scannedAt: string;
+  /** When the scan reached Attend. Later than scannedAt for a reader that was offline. */
+  createdAt: string;
+  source?: ScanSource;
+  scanContext?: ScanContext | null;
+}
+
+function time(iso: string): number {
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+// Attend sends scan times to the second.
+function second(iso: string): number {
+  return Math.floor(time(iso) / 1000);
+}
+
+// Which reader made a scan (`scanReader`) and which readers there are
+// (`listReaders`) are decided in this file and nowhere else. All Attend says
+// about the device behind a scan today is its client_scan_id, `pm3:<reader>:
+// <uuid>`, so both come from that prefix. Once Attend names the reader on each
+// scan and lists an event's readers, these two functions are where to prefer
+// that, keeping the prefix for a server that doesn't.
+
+/** The slug of the reader that made a scan, or null for a scan no reader made. */
+export function scanReader(scan: Pick<RemoteScan, 'client_scan_id'>): string | null {
+  return parseReaderScanId(scan.client_scan_id)?.reader ?? null;
+}
+
+/** The scan as the monitor keeps it, or null for one a reader didn't make. */
+export function toReaderScan(scan: RemoteScan): ReaderScan | null {
+  const reader = scanReader(scan);
+  if (!reader) return null;
+  return {
+    id: scan.id,
+    reader,
+    participantId: scan.participant_id,
+    participantEventId: scan.participant_event_id,
+    scannedAt: scan.scanned_at,
+    createdAt: scan.created_at,
+    source: scan.source,
+    scanContext: scan.scan_context,
+  };
+}
+
+/**
+ * Newest first, by when the badge or ticket was read. A reader that was
+ * offline sends its scans late; they belong where they happened, not on top
+ * of people who scanned after them. The rest only breaks ties, so the order
+ * never depends on which request brought a scan.
+ */
+export function compareNewestFirst(a: ReaderScan, b: ReaderScan): number {
+  return (
+    time(b.scannedAt) - time(a.scannedAt)
+    || time(b.createdAt) - time(a.createdAt)
+    || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  );
+}
+
+export interface MergedReaderScans {
+  scans: ReaderScan[];
+  /** The reader scans in `incoming` that weren't already known. */
+  added: ReaderScan[];
+}
+
+/**
+ * Adds a page of scans to the ones already known. Scans a reader didn't make
+ * are dropped, a scan delivered twice is kept once, and the result is newest
+ * first and no longer than `limit`.
+ */
+export function mergeReaderScans(
+  current: ReaderScan[],
+  incoming: RemoteScan[],
+  limit = READER_FEED_LIMIT
+): MergedReaderScans {
+  const known = new Set(current.map(scan => scan.id));
+  const added: ReaderScan[] = [];
+  for (const remote of incoming) {
+    const scan = toReaderScan(remote);
+    if (!scan || known.has(scan.id)) continue;
+    known.add(scan.id);
+    added.push(scan);
+  }
+  if (added.length === 0) return { scans: current, added };
+  const scans = [...current, ...added].sort(compareNewestFirst).slice(0, limit);
+  return { scans, added };
+}
+
+export interface ReaderOption {
+  slug: string;
+  /** The name staff gave the reader on this device, if they did. */
+  name: string | null;
+  /** What to call it: the name, or else the slug. */
+  label: string;
+  scanCount: number;
+  lastScannedAt: string | null;
+}
+
+/**
+ * The readers to offer in the monitor's picker: every reader with a scan in
+ * the feed, every reader set up from this device (it may not have scanned
+ * anyone yet), and the one being followed, so it never drops out of its own
+ * picker.
+ */
+export function listReaders(
+  scans: ReaderScan[],
+  names: Record<string, string> = {},
+  selected?: string | null
+): ReaderOption[] {
+  const readers = new Map<string, ReaderOption>();
+  const ensure = (slug: string): ReaderOption => {
+    let reader = readers.get(slug);
+    if (!reader) {
+      const name = names[slug] || null;
+      reader = { slug, name, label: name ?? slug, scanCount: 0, lastScannedAt: null };
+      readers.set(slug, reader);
+    }
+    return reader;
+  };
+
+  for (const slug of Object.keys(names)) ensure(slug);
+  if (selected) ensure(selected);
+  for (const scan of scans) {
+    const reader = ensure(scan.reader);
+    reader.scanCount += 1;
+    if (!reader.lastScannedAt || time(scan.scannedAt) > time(reader.lastScannedAt)) {
+      reader.lastScannedAt = scan.scannedAt;
+    }
+  }
+
+  return [...readers.values()].sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+    || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
+  );
+}
+
+/** The scans one reader made, or all of them when no reader is chosen. */
+export function scansForReader(scans: ReaderScan[], reader?: string | null): ReaderScan[] {
+  return reader ? scans.filter(scan => scan.reader === reader) : scans;
+}
+
+export type ScanOrdinal = 'first' | 'repeat';
+
+export interface ScanStanding {
+  /** Null while the app hasn't been told enough to say. */
+  ordinal: ScanOrdinal | null;
+  /** For a repeat, when the person was first scanned at this scan point. */
+  firstScannedAt?: string;
+}
+
+/**
+ * Whether a scan was the person's first at its scan point or a repeat.
+ *
+ * Attend calls a scan the first when nothing at that scan point is earlier,
+ * going by when each scan happened. The feed doesn't say which it was, so
+ * this reads it off what Attend has said elsewhere: the person's record,
+ * which lists their first scan at each scan point, and the other scans in
+ * the feed. A record fetched before the scan was made doesn't mention it, and
+ * then the answer is null, not a guess.
+ */
+export function scanStanding(
+  scan: ReaderScan,
+  participant: Pick<Participant, 'scans_by_context'> | undefined,
+  scans: ReaderScan[]
+): ScanStanding {
+  const contextId = scan.scanContext?.id;
+  if (!contextId || !scan.participantEventId) return { ordinal: null };
+
+  // The earliest other scan of this person at this scan point that came
+  // before this one.
+  let earlier: ReaderScan | undefined;
+  for (const other of scans) {
+    if (
+      other.id !== scan.id
+      && other.participantEventId === scan.participantEventId
+      && other.scanContext?.id === contextId
+      && compareNewestFirst(scan, other) < 0
+      && (!earlier || compareNewestFirst(earlier, other) < 0)
+    ) {
+      earlier = other;
+    }
+  }
+  let earliest = earlier?.scannedAt;
+
+  const first = participant?.scans_by_context
+    ?.find(context => context.scan_context_id === contextId)
+    ?.first_scanned_at;
+  if (first && second(first) < second(scan.scannedAt)) {
+    if (!earliest || time(first) < time(earliest)) earliest = first;
+  }
+
+  if (earliest) return { ordinal: 'repeat', firstScannedAt: earliest };
+  if (first && second(first) === second(scan.scannedAt)) return { ordinal: 'first' };
+  return { ordinal: null };
+}
+
+/**
+ * Whether the app has everything it can show for a scan: the person, and
+ * whether this was their first scan at the scan point. Until then the person's
+ * record is worth fetching again.
+ */
+export function scanIsSettled(
+  scan: ReaderScan,
+  participant: Pick<Participant, 'scans_by_context'> | undefined,
+  scans: ReaderScan[]
+): boolean {
+  if (!scan.participantEventId) return true;
+  if (!participant) return false;
+  if (!scan.scanContext?.id) return true;
+  return scanStanding(scan, participant, scans).ordinal !== null;
+}
+
+/** Seconds a scan waited on its reader before Attend had it, if it was held. */
+export function lateBySeconds(scan: ReaderScan): number | null {
+  const seconds = Math.round((time(scan.createdAt) - time(scan.scannedAt)) / 1000);
+  return seconds > LATE_SCAN_AFTER_SECONDS ? seconds : null;
+}
+
+/** How a reader read the person: their NFC badge, or the QR code on their ticket. */
+export function scanMethodLabel(source?: ScanSource | null): string | null {
+  switch (source) {
+    case 'nfc':
+      return 'Badge';
+    case 'qr':
+      return 'Ticket';
+    case 'manual':
+      return 'Manual';
+    default:
+      return null;
+  }
+}
+
+/** How long to wait before asking again, backing off while requests fail. */
+export function nextPollDelay(consecutiveFailures: number): number {
+  if (consecutiveFailures <= 0) return POLL_INTERVAL_MS;
+  return Math.min(POLL_INTERVAL_MS * 2 ** Math.min(consecutiveFailures, 10), MAX_POLL_DELAY_MS);
+}
+
+export type FeedHealth =
+  // Nothing has come back yet.
+  | 'connecting'
+  // Attend answered a moment ago: no new scan means nobody has scanned.
+  | 'live'
+  // This device has no connection.
+  | 'offline'
+  // This device is connected, but Attend isn't answering.
+  | 'stale'
+  // Attend refuses to list scans for this role.
+  | 'forbidden';
+
+export interface FeedStatus {
+  /** When Attend last answered, as Date.now(). */
+  lastSuccessAt: number | null;
+  consecutiveFailures: number;
+  forbidden: boolean;
+  /** What the device says about its own connection. Null when it can't tell. */
+  isConnected: boolean | null;
+}
+
+/**
+ * What staff can rely on right now. Only `live` means a quiet screen is a
+ * quiet reader; every other state says the screen itself may be behind.
+ */
+export function feedHealth(status: FeedStatus, now: number): FeedHealth {
+  if (status.forbidden) return 'forbidden';
+  if (status.isConnected === false) return 'offline';
+  if (status.lastSuccessAt !== null && now - status.lastSuccessAt <= FEED_STALE_AFTER_MS) {
+    return 'live';
+  }
+  if (status.lastSuccessAt === null && status.consecutiveFailures === 0) return 'connecting';
+  return 'stale';
+}
+
+/** "just now", "12 s ago", "4 min ago", "2 h ago", then the day. */
+export function formatAge(iso: string, now: number): string {
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return '';
+  const seconds = Math.floor((now - then) / 1000);
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds} s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
+  return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}

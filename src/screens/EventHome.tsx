@@ -198,6 +198,26 @@ export const EventHome = forwardRef<React.ComponentRef<typeof View>, EventHomePr
         scanContextName: kioskContext?.name,
       }),
     },
+    // The monitor shows who scanned, which is a participant record: a role
+    // the API refuses those gets no tile rather than a screen it can't fill.
+    ...(canViewParticipantRecords
+      ? [{
+          key: 'reader-monitor',
+          icon: 'pulse-outline' as IconName,
+          label: 'Reader monitor',
+          detail: 'Who just scanned',
+          tint: colors.green,
+          onPress: () => openStack('ReaderMonitor'),
+        }]
+      : []),
+    {
+      key: 'reader-setup',
+      icon: 'hardware-chip-outline',
+      label: 'Reader setup',
+      detail: 'Show a setup code',
+      tint: colors.gray[700],
+      onPress: () => openStack('ReaderSetup'),
+    },
   ];
 
   const passView = (

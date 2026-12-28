@@ -373,6 +373,8 @@ class SyncService {
           key.startsWith('participant_full_sync_') ||
           key.startsWith('scan_contexts_') ||
           key.startsWith('checkin_codes_') ||
+          key.startsWith('reader_names_') ||
+          key.startsWith('reader_monitor_view_') ||
           (key === STORAGE_KEYS.PENDING_SCANS && !options.keepPendingScans) ||
           key === STORAGE_KEYS.LAST_SYNC ||
           key === STORAGE_KEYS.EVENTS ||

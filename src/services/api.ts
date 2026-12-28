@@ -328,10 +328,26 @@ class ApiClient {
     };
   }
 
-  async getScans(eventId: string, since?: string): Promise<ScansSyncPage> {
-    const query = since ? `?since=${encodeURIComponent(since)}` : '';
+  /**
+   * Scans recorded for an event. With `since` (a `synced_at` from an earlier
+   * page, verbatim) it returns what came after it, oldest first; without, the
+   * latest scans. `scanContextId` narrows either to one scan point.
+   */
+  async getScans(
+    eventId: string,
+    since?: string,
+    options: { scanContextId?: string | null; signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<ScansSyncPage> {
+    const params: string[] = [];
+    if (since) params.push(`since=${encodeURIComponent(since)}`);
+    if (options.scanContextId) {
+      params.push(`scan_context_id=${encodeURIComponent(options.scanContextId)}`);
+    }
+    const query = params.length ? `?${params.join('&')}` : '';
     const response = await this.request<Partial<ScansSyncPage>>(
-      `/api/v1/events/${eventId}/scans${query}`
+      `/api/v1/events/${eventId}/scans${query}`,
+      { signal: options.signal },
+      options.timeoutMs
     );
     return {
       scans: response.scans ?? [],

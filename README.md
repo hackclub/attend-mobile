@@ -15,6 +15,8 @@ Built with Expo / React Native, with native Swift modules for Live Activities an
 - **Emergency contacts** — tap-to-call from a participant's detail view
 - **Airport mode** — live view of participants in transit: flight legs, arrival status, and unaccompanied-minor pickup tracking
 - **Kiosk mode** — PIN-locked self-serve check-in station for a spare iPad at the door
+- **Reader monitor** — live view of who just scanned at a PROXmobil3 check-in reader, for an iPad on a stand beside it: photo, name, first scan or repeat, safety flags, and a plain signal when the feed is offline or behind
+- **Reader setup** — shows the setup code a PROXmobil3 reader with its own token scans to choose its event and scan point
 - **Biometric lock** — Face ID / Touch ID gate on sensitive participant information
 - **Incident log** — log, edit, comment on and escalate event incidents to Hack Club HQ, with the same role-based visibility as the web
 - **Messages** — compose, preview, schedule and send email / SMS / Slack / push broadcasts, and follow each delivery

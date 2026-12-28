@@ -334,6 +334,11 @@ export interface Participant {
   // Scans by context
   scans_by_context?: ScanByContext[];
 
+  // The event's groups this person is in. Only a scan's own response carries
+  // it today; the roster and the participant record don't, so absent means
+  // "not told", never "in no group".
+  groups?: ParticipantGroup[];
+
   // Detailed fields (only present when fetched via show endpoint)
   personal?: PersonalDetails;
   accommodation?: Accommodation;
@@ -351,6 +356,13 @@ export interface Participant {
   
   // Timestamp
   updated_at?: string;
+}
+
+export interface ParticipantGroup {
+  id?: string;
+  name: string;
+  // "#rrggbb", or null when the group has no colour.
+  color?: string | null;
 }
 
 export interface ScanContext {
@@ -489,6 +501,10 @@ export type RootStackParamList = {
   InboxMessage: { messageId: string };
   IncidentReport: undefined;
   IdCheck: { participant: Participant; eventId: string };
+  // Live view of who is scanning at the event's PROXmobil3 readers. `reader`
+  // is a reader's slug; without it the monitor follows what it last did.
+  ReaderMonitor: { reader?: string; scanContextId?: string } | undefined;
+  ReaderSetup: undefined;
   KioskSetup: { scanContextId?: string; scanContextName?: string };
   Kiosk: {
     pin: string;

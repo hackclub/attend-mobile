@@ -72,6 +72,51 @@ describe('api.getScans', () => {
   });
 });
 
+describe('api.getScans for one scan point', () => {
+  it('asks for a single scan point alongside the cursor', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c2', has_more: false }));
+
+    await api.getScans('evt-1', '2026-07-08T20:15:30.123456Z', { scanContextId: 'ctx 1' });
+
+    const url = mockFetch.mock.calls[0][0] as string;
+    expect(url).toContain(
+      `/api/v1/events/evt-1/scans?since=${encodeURIComponent('2026-07-08T20:15:30.123456Z')}&scan_context_id=ctx%201`
+    );
+  });
+
+  it('asks for a single scan point with no cursor', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c1' }));
+
+    await api.getScans('evt-1', undefined, { scanContextId: 'ctx-1' });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/events\/evt-1\/scans\?scan_context_id=ctx-1$/);
+  });
+
+  it('leaves the scan point out when every scan point is wanted', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ scans: [], synced_at: 'c1' }));
+
+    await api.getScans('evt-1', undefined, { scanContextId: null });
+
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/events\/evt-1\/scans$/);
+  });
+
+  it('gives up the request when the caller stops waiting', async () => {
+    mockFetch.mockImplementationOnce((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        // As fetch does: at once for a signal that has already fired.
+        if (init.signal?.aborted) reject(new Error('Aborted'));
+        init.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+      })
+    );
+    const controller = new AbortController();
+
+    const pending = api.getScans('evt-1', undefined, { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toThrow('Aborted');
+  });
+});
+
 describe('api.createScan', () => {
   it('sends the stable attempt id, source, context, and timestamp', async () => {
     mockFetch.mockResolvedValueOnce(

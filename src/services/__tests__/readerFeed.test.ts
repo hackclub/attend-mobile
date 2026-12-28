@@ -1,0 +1,549 @@
+import {
+  FEED_STALE_AFTER_MS,
+  MAX_POLL_DELAY_MS,
+  POLL_INTERVAL_MS,
+  compareNewestFirst,
+  feedHealth,
+  formatAge,
+  lateBySeconds,
+  listReaders,
+  mergeReaderScans,
+  nextPollDelay,
+  scanIsSettled,
+  scanMethodLabel,
+  scanReader,
+  scanStanding,
+  scansForReader,
+  toReaderScan,
+  type FeedStatus,
+  type ReaderScan,
+} from '../readerFeed';
+import type { Participant, RemoteScan, ScanByContext, ScanContext } from '../../types';
+
+const DOORS: ScanContext = { id: 'ctx-doors', name: 'Doors', checks_in: true, is_airport: false };
+const LUNCH: ScanContext = { id: 'ctx-lunch', name: 'Lunch', checks_in: false, is_airport: false };
+
+let nextId = 0;
+
+beforeEach(() => {
+  nextId = 0;
+});
+
+function remote(overrides: Partial<RemoteScan> & { reader?: string | null } = {}): RemoteScan {
+  const { reader = 'door-1', ...rest } = overrides;
+  nextId += 1;
+  const id = `scan-${String(nextId).padStart(3, '0')}`;
+  return {
+    id,
+    participant_id: 'person-1',
+    participant_event_id: 'reg-1',
+    scanned_at: '2026-12-28T10:00:00Z',
+    created_at: '2026-12-28T10:00:00Z',
+    scanned_by: 'Reader Token',
+    client_scan_id: reader === null ? null : `pm3:${reader}:uuid-${id}`,
+    source: 'nfc',
+    scan_context: DOORS,
+    ...rest,
+  };
+}
+
+function reader(overrides: Partial<RemoteScan> & { reader?: string | null } = {}): ReaderScan {
+  return toReaderScan(remote(overrides)) as ReaderScan;
+}
+
+function record(...contexts: Partial<ScanByContext>[]): Pick<Participant, 'scans_by_context'> {
+  return {
+    scans_by_context: contexts.map(context => ({
+      scan_context_id: DOORS.id,
+      scan_context_name: DOORS.name,
+      checks_in: true,
+      is_airport: false,
+      scan_count: 1,
+      ...context,
+    })),
+  };
+}
+
+describe('toReaderScan', () => {
+  it('keeps what the monitor shows about a reader scan', () => {
+    expect(
+      toReaderScan(remote({ id: 's1', reader: 'door-2', source: 'qr', scan_context: LUNCH }))
+    ).toEqual({
+      id: 's1',
+      reader: 'door-2',
+      participantId: 'person-1',
+      participantEventId: 'reg-1',
+      scannedAt: '2026-12-28T10:00:00Z',
+      createdAt: '2026-12-28T10:00:00Z',
+      source: 'qr',
+      scanContext: LUNCH,
+    });
+  });
+
+  it('is null for a scan from a phone or the web', () => {
+    expect(toReaderScan(remote({ reader: null }))).toBeNull();
+    expect(toReaderScan(remote({ client_scan_id: '8d3c1f52-7a0e-4b61-9f5e-2c1d0a9b8e7f' }))).toBeNull();
+    expect(toReaderScan(remote({ client_scan_id: undefined }))).toBeNull();
+  });
+});
+
+describe('mergeReaderScans', () => {
+  it('keeps only the scans a reader made', () => {
+    const { scans, added } = mergeReaderScans([], [
+      remote({ id: 'phone', reader: null }),
+      remote({ id: 'reader' }),
+      remote({ id: 'web', client_scan_id: 'web:abc' }),
+    ]);
+
+    expect(scans.map(scan => scan.id)).toEqual(['reader']);
+    expect(added.map(scan => scan.id)).toEqual(['reader']);
+  });
+
+  it('orders newest first by when each scan happened, whatever order they arrive in', () => {
+    // A `since` page is oldest first; the opening page is newest first.
+    const oldestFirst = [
+      remote({ id: 'a', scanned_at: '2026-12-28T10:00:01Z', created_at: '2026-12-28T10:00:01Z' }),
+      remote({ id: 'b', scanned_at: '2026-12-28T10:00:05Z', created_at: '2026-12-28T10:00:05Z' }),
+      remote({ id: 'c', scanned_at: '2026-12-28T10:00:09Z', created_at: '2026-12-28T10:00:09Z' }),
+    ];
+
+    expect(mergeReaderScans([], oldestFirst).scans.map(scan => scan.id)).toEqual(['c', 'b', 'a']);
+    expect(mergeReaderScans([], [...oldestFirst].reverse()).scans.map(scan => scan.id))
+      .toEqual(['c', 'b', 'a']);
+  });
+
+  it('puts a scan a reader sent late where it happened, not on top', () => {
+    const live = mergeReaderScans([], [
+      remote({ id: 'live', scanned_at: '2026-12-28T10:05:00Z', created_at: '2026-12-28T10:05:00Z' }),
+    ]).scans;
+
+    const { scans, added } = mergeReaderScans(live, [
+      remote({ id: 'held', scanned_at: '2026-12-28T10:01:00Z', created_at: '2026-12-28T10:09:00Z' }),
+    ]);
+
+    expect(scans.map(scan => scan.id)).toEqual(['live', 'held']);
+    expect(added.map(scan => scan.id)).toEqual(['held']);
+  });
+
+  it('breaks a tie on the time Attend recorded the scan, then on its id', () => {
+    const { scans } = mergeReaderScans([], [
+      remote({ id: 'b', created_at: '2026-12-28T10:00:02Z' }),
+      remote({ id: 'a', created_at: '2026-12-28T10:00:02Z' }),
+      remote({ id: 'c', created_at: '2026-12-28T10:00:01Z' }),
+    ]);
+
+    expect(scans.map(scan => scan.id)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('keeps a scan once when a page delivers it again', () => {
+    const first = mergeReaderScans([], [remote({ id: 'a' }), remote({ id: 'b' })]);
+    const again = mergeReaderScans(first.scans, [
+      remote({ id: 'b' }),
+      remote({ id: 'c', scanned_at: '2026-12-28T10:00:30Z' }),
+      remote({ id: 'c', scanned_at: '2026-12-28T10:00:30Z' }),
+    ]);
+
+    expect(again.scans.map(scan => scan.id)).toEqual(['c', 'b', 'a']);
+    expect(again.added.map(scan => scan.id)).toEqual(['c']);
+  });
+
+  it('hands back the same list when a page brings nothing new', () => {
+    const first = mergeReaderScans([], [remote({ id: 'a' })]);
+
+    const empty = mergeReaderScans(first.scans, []);
+    const onlyPhones = mergeReaderScans(first.scans, [remote({ reader: null })]);
+    const onlyKnown = mergeReaderScans(first.scans, [remote({ id: 'a' })]);
+
+    for (const merged of [empty, onlyPhones, onlyKnown]) {
+      expect(merged.scans).toBe(first.scans);
+      expect(merged.added).toEqual([]);
+    }
+  });
+
+  it('drops the oldest scans past the limit', () => {
+    const page = [1, 2, 3, 4, 5].map(minute =>
+      remote({ id: `m${minute}`, scanned_at: `2026-12-28T10:0${minute}:00Z` })
+    );
+
+    const { scans, added } = mergeReaderScans([], page, 3);
+
+    expect(scans.map(scan => scan.id)).toEqual(['m5', 'm4', 'm3']);
+    // Still reported: they are new, even if there is no room to show them.
+    expect(added).toHaveLength(5);
+  });
+
+  it('does not change the list it was given', () => {
+    const current = mergeReaderScans([], [remote({ id: 'a' })]).scans;
+    const snapshot = [...current];
+
+    mergeReaderScans(current, [remote({ id: 'b', scanned_at: '2026-12-28T11:00:00Z' })]);
+
+    expect(current).toEqual(snapshot);
+  });
+});
+
+describe('compareNewestFirst', () => {
+  it('sorts a scan with an unreadable time last instead of throwing', () => {
+    const scans = [
+      reader({ id: 'bad', scanned_at: 'not a time', created_at: 'not a time' }),
+      reader({ id: 'good' }),
+    ];
+
+    expect(scans.sort(compareNewestFirst).map(scan => scan.id)).toEqual(['good', 'bad']);
+  });
+});
+
+describe('listReaders', () => {
+  it('lists each reader in the feed with its count and latest scan', () => {
+    const scans = mergeReaderScans([], [
+      remote({ reader: 'door-2', scanned_at: '2026-12-28T10:00:00Z' }),
+      remote({ reader: 'door-1', scanned_at: '2026-12-28T10:01:00Z' }),
+      remote({ reader: 'door-1', scanned_at: '2026-12-28T10:03:00Z' }),
+      remote({ reader: 'door-1', scanned_at: '2026-12-28T10:02:00Z' }),
+      remote({ reader: null, scanned_at: '2026-12-28T10:09:00Z' }),
+    ]).scans;
+
+    expect(listReaders(scans)).toEqual([
+      { slug: 'door-1', name: null, label: 'door-1', scanCount: 3, lastScannedAt: '2026-12-28T10:03:00Z' },
+      { slug: 'door-2', name: null, label: 'door-2', scanCount: 1, lastScannedAt: '2026-12-28T10:00:00Z' },
+    ]);
+  });
+
+  it('shows the name staff gave a reader in place of its slug', () => {
+    const scans = [reader({ reader: 'door-1' })];
+
+    expect(listReaders(scans, { 'door-1': 'Door 1' })[0]).toMatchObject({
+      slug: 'door-1',
+      name: 'Door 1',
+      label: 'Door 1',
+      scanCount: 1,
+    });
+  });
+
+  it('includes a reader set up here that has not scanned anyone yet', () => {
+    expect(listReaders([], { 'side-gate': 'Side gate' })).toEqual([
+      { slug: 'side-gate', name: 'Side gate', label: 'Side gate', scanCount: 0, lastScannedAt: null },
+    ]);
+  });
+
+  it('keeps the reader being followed even when nothing else knows it', () => {
+    expect(listReaders([], {}, 'door-9').map(option => option.slug)).toEqual(['door-9']);
+    expect(listReaders([], {}, null)).toEqual([]);
+  });
+
+  it('lists a reader once however it is known', () => {
+    const scans = [reader({ reader: 'door-1' })];
+
+    expect(listReaders(scans, { 'door-1': 'Door 1' }, 'door-1')).toHaveLength(1);
+  });
+
+  it('orders by what staff read, with Door 2 before Door 10', () => {
+    const names = { 'door-10': 'Door 10', 'door-2': 'Door 2', 'annex': 'annex' };
+    const scans = [reader({ reader: 'zebra' })];
+
+    expect(listReaders(scans, names).map(option => option.label))
+      .toEqual(['annex', 'Door 2', 'Door 10', 'zebra']);
+  });
+});
+
+describe('scansForReader', () => {
+  const scans = [reader({ id: 'a', reader: 'door-1' }), reader({ id: 'b', reader: 'door-2' })];
+
+  it('keeps one reader', () => {
+    expect(scansForReader(scans, 'door-2').map(scan => scan.id)).toEqual(['b']);
+    expect(scansForReader(scans, 'door-3')).toEqual([]);
+  });
+
+  it('keeps every reader when none is chosen', () => {
+    expect(scansForReader(scans, null)).toBe(scans);
+    expect(scansForReader(scans)).toBe(scans);
+  });
+});
+
+describe('scanStanding', () => {
+  const scan = reader({ id: 'now', scanned_at: '2026-12-28T10:30:00Z', created_at: '2026-12-28T10:30:00Z' });
+
+  it('is a first scan when the record puts the first scan at this one', () => {
+    const fresh = record({ first_scanned_at: '2026-12-28T10:30:00Z', last_scanned_at: '2026-12-28T10:30:00Z' });
+
+    expect(scanStanding(scan, fresh, [scan])).toEqual({ ordinal: 'first' });
+  });
+
+  it('compares times to the second, whatever offset Attend writes them in', () => {
+    const fresh = record({ first_scanned_at: '2026-12-28T05:30:00-05:00' });
+
+    expect(scanStanding(scan, fresh, [scan])).toEqual({ ordinal: 'first' });
+  });
+
+  it('is a repeat when the record has an earlier first scan, and says when', () => {
+    const fresh = record({
+      first_scanned_at: '2026-12-28T09:02:11Z',
+      last_scanned_at: '2026-12-28T10:30:00Z',
+      scan_count: 2,
+    });
+
+    expect(scanStanding(scan, fresh, [scan])).toEqual({
+      ordinal: 'repeat',
+      firstScannedAt: '2026-12-28T09:02:11Z',
+    });
+  });
+
+  it('is a repeat on an older record too: an earlier scan stays earlier', () => {
+    // Fetched before this scan, so it doesn't list it, but it does list one before.
+    const stale = record({ first_scanned_at: '2026-12-28T09:02:11Z', last_scanned_at: '2026-12-28T09:02:11Z' });
+
+    expect(scanStanding(scan, stale, [scan]).ordinal).toBe('repeat');
+  });
+
+  it('is not known when the record predates the scan and lists nothing at that scan point', () => {
+    expect(scanStanding(scan, record(), [scan])).toEqual({ ordinal: null });
+    expect(scanStanding(scan, { scans_by_context: [] }, [scan])).toEqual({ ordinal: null });
+    expect(scanStanding(scan, {}, [scan])).toEqual({ ordinal: null });
+  });
+
+  it('is not known for someone the app has no record of', () => {
+    expect(scanStanding(scan, undefined, [scan])).toEqual({ ordinal: null });
+  });
+
+  it('is not known when the record only lists a later first scan', () => {
+    // The record doesn't cover this scan, so it can't call it the first.
+    const other = record({ first_scanned_at: '2026-12-28T10:45:00Z' });
+
+    expect(scanStanding(scan, other, [scan])).toEqual({ ordinal: null });
+  });
+
+  it('only reads the record at the scan point the scan was made at', () => {
+    const lunchOnly = record({
+      scan_context_id: LUNCH.id,
+      scan_context_name: LUNCH.name,
+      first_scanned_at: '2026-12-28T09:00:00Z',
+    });
+
+    expect(scanStanding(scan, lunchOnly, [scan])).toEqual({ ordinal: null });
+  });
+
+  it('is a repeat when the feed itself holds an earlier scan of the same person there', () => {
+    const earlier = reader({ id: 'before', reader: 'door-2', scanned_at: '2026-12-28T10:10:00Z' });
+    const earliest = reader({ id: 'first', scanned_at: '2026-12-28T10:05:00Z' });
+
+    // Whatever order the list is in.
+    for (const scans of [[scan, earlier, earliest], [earliest, scan, earlier]]) {
+      expect(scanStanding(scan, undefined, scans)).toEqual({
+        ordinal: 'repeat',
+        firstScannedAt: '2026-12-28T10:05:00Z',
+      });
+    }
+  });
+
+  it('reports the earliest first scan the record and the feed know between them', () => {
+    const inFeed = reader({ id: 'before', scanned_at: '2026-12-28T10:10:00Z' });
+    const older = record({ first_scanned_at: '2026-12-28T08:00:00Z', scan_count: 3 });
+
+    expect(scanStanding(scan, older, [scan, inFeed]).firstScannedAt).toBe('2026-12-28T08:00:00Z');
+  });
+
+  it('ignores scans of other people, at other scan points, and later ones', () => {
+    const scans = [
+      scan,
+      reader({ id: 'someone-else', participant_event_id: 'reg-2', scanned_at: '2026-12-28T10:00:00Z' }),
+      reader({ id: 'lunch', scan_context: LUNCH, scanned_at: '2026-12-28T10:00:00Z' }),
+      reader({ id: 'later', scanned_at: '2026-12-28T10:40:00Z' }),
+    ];
+
+    expect(scanStanding(scan, undefined, scans)).toEqual({ ordinal: null });
+  });
+
+  it('calls exactly one of two scans in the same second the first', () => {
+    const one = reader({ id: 'one', scanned_at: '2026-12-28T10:30:00Z', created_at: '2026-12-28T10:30:00Z' });
+    const two = reader({ id: 'two', scanned_at: '2026-12-28T10:30:00Z', created_at: '2026-12-28T10:30:01Z' });
+    const fresh = record({ first_scanned_at: '2026-12-28T10:30:00Z', scan_count: 2 });
+
+    expect(scanStanding(one, fresh, [two, one]).ordinal).toBe('first');
+    expect(scanStanding(two, fresh, [two, one]).ordinal).toBe('repeat');
+  });
+
+  it('is not known for a scan with no scan point or no registration', () => {
+    const fresh = record({ first_scanned_at: '2026-12-28T10:30:00Z' });
+
+    expect(scanStanding(reader({ scan_context: null }), fresh, [])).toEqual({ ordinal: null });
+    expect(scanStanding(reader({ participant_event_id: undefined }), fresh, [])).toEqual({ ordinal: null });
+  });
+});
+
+describe('scanReader', () => {
+  it('reads the reader off the scan id a reader sends', () => {
+    expect(scanReader({ client_scan_id: 'pm3:door-1:5f0c' })).toBe('door-1');
+  });
+
+  it('answers null for a scan a phone or the web made', () => {
+    expect(scanReader({ client_scan_id: 'a3b1-phone' })).toBeNull();
+    expect(scanReader({ client_scan_id: null })).toBeNull();
+    expect(scanReader({})).toBeNull();
+  });
+});
+
+describe('scanIsSettled', () => {
+  it('is not settled while the person is unknown', () => {
+    const scan = reader();
+    expect(scanIsSettled(scan, undefined, [scan])).toBe(false);
+  });
+
+  it('is not settled while the record predates the scan', () => {
+    const scan = reader({ scanned_at: '2026-12-28T10:00:00Z' });
+    expect(scanIsSettled(scan, record(), [scan])).toBe(false);
+    expect(scanIsSettled(scan, {}, [scan])).toBe(false);
+  });
+
+  it('is settled once the record says whether it was the first scan', () => {
+    const scan = reader({ scanned_at: '2026-12-28T10:00:00Z' });
+    expect(scanIsSettled(scan, record({ first_scanned_at: '2026-12-28T10:00:00Z' }), [scan])).toBe(true);
+    expect(scanIsSettled(scan, record({ first_scanned_at: '2026-12-28T09:00:00Z' }), [scan])).toBe(true);
+  });
+
+  it('is settled by an earlier scan in the feed, whatever the record says', () => {
+    const earlier = reader({ scanned_at: '2026-12-28T09:00:00Z' });
+    const scan = reader({ scanned_at: '2026-12-28T10:00:00Z' });
+    expect(scanIsSettled(scan, record(), [scan, earlier])).toBe(true);
+  });
+
+  it('has nothing to wait for when the scan names no registration or scan point', () => {
+    const anonymous = reader({ participant_event_id: undefined });
+    expect(scanIsSettled(anonymous, undefined, [anonymous])).toBe(true);
+    const nowhere = reader({ scan_context: null });
+    expect(scanIsSettled(nowhere, {}, [nowhere])).toBe(true);
+    expect(scanIsSettled(nowhere, undefined, [nowhere])).toBe(false);
+  });
+});
+
+describe('lateBySeconds', () => {
+  it('is null for a scan that reached Attend straight away', () => {
+    expect(lateBySeconds(reader())).toBeNull();
+    expect(
+      lateBySeconds(reader({ scanned_at: '2026-12-28T10:00:00Z', created_at: '2026-12-28T10:01:00Z' }))
+    ).toBeNull();
+  });
+
+  it('says how long a reader held a scan while it was offline', () => {
+    expect(
+      lateBySeconds(reader({ scanned_at: '2026-12-28T10:00:00Z', created_at: '2026-12-28T10:09:30Z' }))
+    ).toBe(570);
+  });
+
+  it('is null when a reader clock runs ahead of Attend', () => {
+    expect(
+      lateBySeconds(reader({ scanned_at: '2026-12-28T10:05:00Z', created_at: '2026-12-28T10:00:00Z' }))
+    ).toBeNull();
+  });
+});
+
+describe('scanMethodLabel', () => {
+  it('names how the reader read the person', () => {
+    expect(scanMethodLabel('nfc')).toBe('Badge');
+    expect(scanMethodLabel('qr')).toBe('Ticket');
+    expect(scanMethodLabel('manual')).toBe('Manual');
+  });
+
+  it('says nothing when Attend does not', () => {
+    expect(scanMethodLabel(undefined)).toBeNull();
+    expect(scanMethodLabel(null)).toBeNull();
+  });
+});
+
+describe('nextPollDelay', () => {
+  it('asks every two seconds while requests succeed', () => {
+    expect(nextPollDelay(0)).toBe(POLL_INTERVAL_MS);
+    expect(POLL_INTERVAL_MS).toBe(2_000);
+  });
+
+  it('backs off as requests keep failing, up to a ceiling', () => {
+    expect([1, 2, 3, 4, 5, 50].map(nextPollDelay)).toEqual([
+      4_000,
+      8_000,
+      16_000,
+      MAX_POLL_DELAY_MS,
+      MAX_POLL_DELAY_MS,
+      MAX_POLL_DELAY_MS,
+    ]);
+  });
+});
+
+describe('feedHealth', () => {
+  const NOW = 1_800_000_000_000;
+  const status = (overrides: Partial<FeedStatus> = {}): FeedStatus => ({
+    lastSuccessAt: NOW - 1_000,
+    consecutiveFailures: 0,
+    forbidden: false,
+    isConnected: true,
+    ...overrides,
+  });
+
+  it('is live while Attend answered a moment ago', () => {
+    expect(feedHealth(status(), NOW)).toBe('live');
+    expect(feedHealth(status({ lastSuccessAt: NOW - FEED_STALE_AFTER_MS }), NOW)).toBe('live');
+  });
+
+  it('stays live through one failed request', () => {
+    expect(feedHealth(status({ consecutiveFailures: 1, lastSuccessAt: NOW - 4_000 }), NOW)).toBe('live');
+  });
+
+  it('is connecting before the first answer', () => {
+    expect(feedHealth(status({ lastSuccessAt: null }), NOW)).toBe('connecting');
+    expect(feedHealth(status({ lastSuccessAt: null, isConnected: null }), NOW)).toBe('connecting');
+  });
+
+  it('is stale once Attend has been silent too long, even with nothing failing yet', () => {
+    expect(feedHealth(status({ lastSuccessAt: NOW - FEED_STALE_AFTER_MS - 1 }), NOW)).toBe('stale');
+    expect(
+      feedHealth(status({ lastSuccessAt: NOW - 60_000, consecutiveFailures: 5 }), NOW)
+    ).toBe('stale');
+  });
+
+  it('is stale when the first requests fail on a device that is connected', () => {
+    expect(feedHealth(status({ lastSuccessAt: null, consecutiveFailures: 1 }), NOW)).toBe('stale');
+  });
+
+  it('is offline the moment the device loses its connection', () => {
+    expect(feedHealth(status({ isConnected: false }), NOW)).toBe('offline');
+    expect(feedHealth(status({ isConnected: false, lastSuccessAt: null }), NOW)).toBe('offline');
+  });
+
+  it('does not call an unknown connection offline', () => {
+    expect(feedHealth(status({ isConnected: null }), NOW)).toBe('live');
+  });
+
+  it('says so when the role may not list scans, whatever else is true', () => {
+    expect(feedHealth(status({ forbidden: true }), NOW)).toBe('forbidden');
+    expect(feedHealth(status({ forbidden: true, isConnected: false }), NOW)).toBe('forbidden');
+  });
+});
+
+describe('formatAge', () => {
+  const NOW = Date.parse('2026-12-28T12:00:00Z');
+  const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+
+  it.each([
+    [0, 'just now'],
+    [4, 'just now'],
+    [5, '5 s ago'],
+    [59, '59 s ago'],
+    [60, '1 min ago'],
+    [119, '1 min ago'],
+    [3_599, '59 min ago'],
+    [3_600, '1 h ago'],
+    [86_399, '23 h ago'],
+  ])('%i seconds ago reads %p', (seconds, text) => {
+    expect(formatAge(ago(seconds), NOW)).toBe(text);
+  });
+
+  it('gives the day once it is more than a day old', () => {
+    expect(formatAge(ago(3 * 86_400), NOW)).toMatch(/25/);
+  });
+
+  it('calls a scan from a clock running ahead "just now"', () => {
+    expect(formatAge(ago(-30), NOW)).toBe('just now');
+  });
+
+  it('is empty for a time it cannot read', () => {
+    expect(formatAge('not a time', NOW)).toBe('');
+  });
+});

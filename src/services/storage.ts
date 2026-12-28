@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'user_data';
+const READER_SETUP_KEY = 'reader_setup_key';
 const KEYCHAIN_UPGRADED_KEY = 'keychain_after_first_unlock';
 let cachedToken: string | null | undefined;
 
@@ -97,6 +98,26 @@ export const secureStorage = {
     }
   },
 
+  // The key that unlocks setting up a check-in reader, kept only when staff
+  // ask for it to be remembered. A secret like the token: it lives in the
+  // keychain, goes when they sign out, and is never logged.
+  async setReaderSetupKey(key: string): Promise<void> {
+    await SecureStore.setItemAsync(READER_SETUP_KEY, key, KEYCHAIN_OPTIONS);
+  },
+
+  async getReaderSetupKey(): Promise<string | null> {
+    try {
+      return await SecureStore.getItemAsync(READER_SETUP_KEY);
+    } catch {
+      // Locked or unreadable: staff can type it again.
+      return null;
+    }
+  },
+
+  async removeReaderSetupKey(): Promise<void> {
+    await SecureStore.deleteItemAsync(READER_SETUP_KEY);
+  },
+
   // Items written before KEYCHAIN_OPTIONS keep WHEN_UNLOCKED: SecureStore's
   // update path only replaces the value, so delete and re-add them once.
   async upgradeKeychainAccessibility(): Promise<void> {
@@ -119,6 +140,7 @@ export const secureStorage = {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       await SecureStore.deleteItemAsync(USER_KEY);
       cachedToken = null;
+      await SecureStore.deleteItemAsync(READER_SETUP_KEY);
     } catch (error) {
       console.error('SecureStore clear failed:', error);
     }
@@ -179,6 +201,11 @@ export const STORAGE_KEYS = {
   PARTICIPANT_FULL_SYNC: (eventId: string) => `participant_full_sync_${eventId}`,
   SCAN_CONTEXTS: (eventId: string) => `scan_contexts_${eventId}`,
   CHECKIN_CODES: (eventId: string) => `checkin_codes_${eventId}`,
+  // The names staff gave check-in readers on this device, by the slug each
+  // reader puts in its scans.
+  READER_NAMES: (eventId: string) => `reader_names_${eventId}`,
+  // Which reader and scan point the reader monitor was last following.
+  READER_MONITOR_VIEW: (eventId: string) => `reader_monitor_view_${eventId}`,
   POWER_MODE_ENABLED: 'scanner_power_mode_enabled',
   // This device's push token, once it's been sent to Attend. Kept so signing
   // out can hand it back without asking Expo for it.
