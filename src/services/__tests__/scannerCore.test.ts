@@ -3,6 +3,7 @@ import {
   SameCodeGate,
   failedResult,
   invalidTicketResult,
+  nfcSheetMessage,
   parseQRCode,
   responseOutcome,
   resultFromResponse,
@@ -311,5 +312,22 @@ describe('offline results', () => {
   it('turns away a ticket whose signature fails, with nothing to retry', () => {
     expect(invalidTicketResult(input)).toMatchObject({ outcome: 'not_scanned', retryable: false });
     expect(invalidTicketResult(input).message).toMatch(/wasn't issued by Attend for this event/);
+  });
+});
+
+describe('nfcSheetMessage', () => {
+  const base = { attemptId: 'a', rawData: '', source: 'nfc' as const, retryable: false };
+
+  it('names the attendee and any safety alerts, since the sheet can hide the card', () => {
+    expect(nfcSheetMessage({
+      ...base,
+      outcome: 'already_scanned',
+      participant: participant({ has_anaphylaxis_risk: true }),
+    })).toBe('Test Attendee\nAlready scanned\n⚠️ Anaphylaxis risk');
+  });
+
+  it('gives the reason a scan failed', () => {
+    expect(nfcSheetMessage({ ...base, outcome: 'not_scanned', message: 'Badge not found.' }))
+      .toBe('Not scanned. Badge not found.');
   });
 });

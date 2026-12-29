@@ -7,6 +7,7 @@ import type {
   ScanSource,
 } from '../types';
 import { mergeParticipant } from './participantIndex';
+import { safetyAlerts } from './safetyAlerts';
 import { decodeSignedTicket } from './signedTicket';
 
 // The saved_* outcomes are scans kept on the device to send later (see
@@ -239,6 +240,31 @@ export function failedResult(error: unknown, input: BaseResultInput): ScannerRes
     message,
     retryable,
   };
+}
+
+const NFC_OUTCOME: Record<Exclude<ScannerOutcome, 'not_scanned'>, string> = {
+  confirming: 'Checking…',
+  scanned: '✓ Scanned',
+  already_scanned: 'Already scanned',
+  saved: '✓ Valid, saved offline',
+  saved_unchecked: "Saved offline. Couldn't check this badge, so check their ticket another way",
+  saved_cancelled: 'Cancelled ticket. Check with the event team',
+};
+
+// A result in the few words that fit on the iOS NFC sheet.
+export function nfcSheetMessage(result: ScannerResult): string {
+  const { outcome, participant } = result;
+  const text = outcome === 'not_scanned'
+    ? `Not scanned. ${result.message ?? ''}`.trim()
+    : NFC_OUTCOME[outcome];
+  const alerts = participant && outcome !== 'confirming'
+    ? safetyAlerts(participant).map(alert => alert.label).join(', ')
+    : '';
+  return [
+    participant?.display_name || participant?.full_name,
+    text,
+    alerts && `⚠️ ${alerts}`,
+  ].filter(Boolean).join('\n');
 }
 
 export function createAttemptId(now = Date.now()): string {

@@ -9,7 +9,7 @@ Built with Expo / React Native, with native Swift modules for Live Activities an
 **For organizers:**
 
 - **QR check-in** — scan participant QR codes (`attend:P:{uuid}`) for instant check-in, with a light toggle in the scanner and kiosk for dim venues
-- **NFC badges** — write and scan NFC badges for tap-to-check-in
+- **NFC badges** — write NFC badges, and tap NFC once to scan a whole queue of them
 - **Offline-first** — scans queue locally when offline and sync automatically when connectivity returns
 - **Participant search & filtering** — Airtable-style filtering across the participant list, with medical alerts (anaphylaxis risk, high support needs) surfaced prominently
 - **Emergency contacts** — tap-to-call from a participant's detail view
