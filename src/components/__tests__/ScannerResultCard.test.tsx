@@ -182,6 +182,16 @@ describe('ScannerResultCard', () => {
     expect(json).toContain('Alex Rivera');
   });
 
+  it('puts safety alerts above the name so a long one cannot push them out of view', async () => {
+    const tree = await renderCard(result('scanned', {
+      participant: participant({ high_support_flag: true }),
+    }));
+    const texts = tree.root.findAllByType(Text).map(node => node.props.children);
+
+    expect(texts).toContain('High support');
+    expect(texts.indexOf('High support')).toBeLessThan(texts.indexOf('Alex Rivera'));
+  });
+
   it('renders a compact card when no attendee is identified', async () => {
     const tree = await renderCard(result('not_scanned', {
       participant: undefined,

@@ -196,8 +196,20 @@ export function ScannerResultCard({
       {...cardPanResponder.panHandlers}
     >
       {handleZone}
+      {/* Above the name, so a long one can't push alerts out of the card's
+          capped height or under the iOS NFC sheet. */}
+      {alerts.length > 0 ? (
+        <View style={styles.alerts} accessibilityLabel="Safety alerts">
+          {alerts.map(alert => (
+            <View key={alert.key} style={styles.alertItem}>
+              <Ionicons name={alert.icon} size={18} color={colors[alert.tone]} />
+              <Text style={styles.alertText}>{alert.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       <View style={styles.identityRow}>
-        <ParticipantAvatar participant={participant} />
+        <ParticipantAvatar participant={participant} size={60} />
 
         <View style={styles.identityText}>
           <View style={[styles.outcomeBadge, { backgroundColor: config.color }]}>
@@ -230,17 +242,6 @@ export function ScannerResultCard({
         <View style={styles.messageRow}>
           <Ionicons name="information-circle" size={18} color={config.color} />
           <Text style={styles.message}>{result.message}</Text>
-        </View>
-      ) : null}
-
-      {alerts.length > 0 ? (
-        <View style={styles.alerts} accessibilityLabel="Safety alerts">
-          {alerts.map(alert => (
-            <View key={alert.key} style={styles.alertItem}>
-              <Ionicons name={alert.icon} size={18} color={colors[alert.tone]} />
-              <Text style={styles.alertText}>{alert.label}</Text>
-            </View>
-          ))}
         </View>
       ) : null}
 
@@ -289,24 +290,24 @@ export function ScannerResultCard({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: 'rgba(15, 23, 42, 0.97)',
-    borderRadius: 24,
+    borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
-    padding: 18,
+    padding: 14,
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.3,
     shadowRadius: 24,
     elevation: 12,
-    gap: 14,
+    gap: 10,
   },
   handleZone: {
     alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
-    marginTop: -14,
-    marginBottom: -18,
+    marginTop: -10,
+    marginBottom: -14,
   },
   dragHandle: {
     width: 38,
@@ -315,8 +316,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[500],
   },
   cardCompact: {
-    paddingVertical: 14,
-    gap: 12,
+    paddingTop: 10,
+    paddingBottom: 14,
+    gap: 8,
   },
   compactRow: {
     flexDirection: 'row',
@@ -332,7 +334,7 @@ const styles = StyleSheet.create({
   identityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 12,
   },
   identityText: {
     flex: 1,
@@ -340,13 +342,13 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   outcomeBadge: {
-    minHeight: 30,
-    borderRadius: 15,
-    paddingHorizontal: 11,
+    minHeight: 26,
+    borderRadius: 13,
+    paddingHorizontal: 9,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   outcomeLabel: {
     color: OUTCOME_FOREGROUND,
@@ -355,15 +357,15 @@ const styles = StyleSheet.create({
   },
   name: {
     color: colors.white,
-    fontSize: 25,
-    lineHeight: 29,
+    fontSize: 20,
+    lineHeight: 24,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: -0.3,
   },
   pronouns: {
     color: colors.gray[300],
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 18,
   },
   confirmationRow: {
     flexDirection: 'row',
@@ -372,7 +374,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   contextRow: {
-    minHeight: 30,
+    minHeight: 22,
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -381,7 +383,7 @@ const styles = StyleSheet.create({
   contextText: {
     flex: 1,
     color: colors.gray[200],
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
   firstScan: {
@@ -395,7 +397,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: 12,
-    padding: 11,
+    padding: 9,
   },
   message: {
     flex: 1,
@@ -406,16 +408,16 @@ const styles = StyleSheet.create({
   alerts: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   alertItem: {
-    minHeight: 34,
+    minHeight: 30,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 17,
-    paddingHorizontal: 11,
+    borderRadius: 15,
+    paddingHorizontal: 10,
   },
   alertText: {
     color: colors.white,
@@ -425,7 +427,7 @@ const styles = StyleSheet.create({
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.16)',
-    paddingTop: 12,
+    paddingTop: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
